@@ -345,6 +345,11 @@ body:has(.tabbar) .cookie { bottom: calc(68px + env(safe-area-inset-bottom)); }
   background: linear-gradient(transparent, var(--paper) 28%);
   padding-top: 18px;
 }
+.create-bar-static {
+  position: static;
+  background: transparent;
+  padding-top: 0;
+}
 .cluster-card {
   background:
     radial-gradient(140px 90px at 8% 18%, rgba(21, 52, 61, 0.06), transparent 70%),
@@ -554,6 +559,29 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .pro-website { font-weight: 750; }
 .job-area { font-weight: 700; margin: 4px 0; }
 .circle-head { border-top: 4px solid #15343D; padding-top: 8px; }
+.circle-area-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.area-badge { letter-spacing: 0.01em; width: fit-content; max-width: 100%; justify-self: start; }
+.circle-row-copy { display: grid; gap: 4px; min-width: 0; }
+[data-testid="create-circle"] { padding-bottom: 24px; }
+.circle-switcher {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.circle-switcher .circle-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.circle-switcher .circle-chip.on {
+  border-color: var(--pine);
+  background: var(--mist);
+}
+.circle-row-main .area-badge { margin: 0; }
 .overlap-pro {
   display: flex; gap: 10px; align-items: center;
   min-height: 48px; text-decoration: none; color: inherit; font-weight: 700;

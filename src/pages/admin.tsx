@@ -10,7 +10,7 @@ import { ErrorNote, messageOf, useTitle } from "../ui";
 type Summary = {
   counts: { users: number; parents: number; sitters: number; clubs: number; bookings: number };
   users: { id: string; name: string; email: string; role: string; city: string | null; verificationStatus: string }[];
-  clubs: { id: string; name: string; category: string; city: string | null; members: number; sitters: number }[];
+  clubs: { id: string; name: string; category: string; city: string | null; area?: string | null; members: number; sitters: number }[];
   bookings: { id: string; status: string; date: string; totalCents: number; feeCents: number | null; parentName: string; providerName: string | null; clubName: string | null; paymentProvider: string | null }[];
   categories: { slug: string; name: string; active: boolean; feePercent?: number }[];
 };
@@ -89,11 +89,12 @@ export function AdminPage() {
       <section className="table-wrap">
         <h2>Circles</h2>
         <table>
-          <thead><tr><th>Circle</th><th>Group</th><th>People</th><th>Pros</th></tr></thead>
+          <thead><tr><th>Circle</th><th>Area / City</th><th>Group</th><th>People</th><th>Pros</th></tr></thead>
           <tbody>
             {data.clubs.map((club) => (
               <tr key={club.id}>
                 <td><Link to={`/clubs/${club.id}`}>{club.name}</Link></td>
+                <td>{club.area || club.city || "—"}</td>
                 <td>{club.category}</td>
                 <td>{club.members}</td>
                 <td>{club.sitters}</td>

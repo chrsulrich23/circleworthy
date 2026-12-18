@@ -183,6 +183,7 @@ export type ClubSummary = {
   category: string;
   categoryName: string;
   city: string | null;
+  area?: string | null;
   color?: string | null;
   pros?: CirclePro[];
   unreadCount?: number;

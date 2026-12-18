@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { areaLine, coverageFor, milesBetween, zipByCode, type ServiceArea } from "../shared/area.ts";
+import { coverageForCircleArea, parseCircleArea, placeFromCircleArea } from "../shared/circle-area.ts";
 import { demoModeEnabled, demoResetOpen, demoResetStatus } from "./demo-mode.ts";
 import { AGE_RULE } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
@@ -289,7 +290,7 @@ async function main() {
 
     const chris = await login("chris@ocala.example");
     const home = await call("/api/home", { token: chris });
-    assert(home.data.clubs.length === 4, "chris clubs");
+    assert(home.data.clubs.length === 5, "chris clubs");
     assert(home.data.clubs.some((club: { id: string }) => club.id === "club_noble"), "noble club");
     assert(
       home.data.clubs.some((club: { id: string; name: string }) => club.id === "club_east" && club.name === "Ocala East Neighbors"),
@@ -299,7 +300,11 @@ async function main() {
     const horseHome = home.data.clubs.find((club: { id: string }) => club.id === "club_horse");
     const nobleHome = home.data.clubs.find((club: { id: string }) => club.id === "club_noble");
     const agentHomeClub = home.data.clubs.find((club: { id: string }) => club.id === "club_noble_agents");
+    const gainesvilleHome = home.data.clubs.find((club: { id: string }) => club.id === "club_gainesville_agents");
     assert(eastCircle.color === "teal" && horseHome.color === "amber" && nobleHome.color === "indigo" && agentHomeClub.color === "plum", "seeded circle colors");
+    assert(eastCircle.area === "Ocala, FL" && horseHome.area === "Marion County, FL", "seeded homeowner circles carry Area / City");
+    assert(agentHomeClub.area === "Ocala, FL" && agentHomeClub.kind === "agents", "seeded agent circle is scoped to Ocala");
+    assert(gainesvilleHome?.area === "Gainesville, FL" && gainesvilleHome.kind === "agents", "neighboring agent circle is scoped to Gainesville");
     assert(eastCircle.unreadCount === 2, `east starts with two new notes ${eastCircle.unreadCount}`);
     assert(horseHome.unreadCount === 1, `horse starts with one new note ${horseHome.unreadCount}`);
     assert(eastCircle.pros.some((pro: { id: string; topPro?: boolean }) => pro.id === "usr_sarah" && pro.topPro === true), "sarah's preview shows the top pro badge");
@@ -560,11 +565,12 @@ async function main() {
 
     const admin = await login(demoAccounts.find((account) => account.role === "admin")!.email);
     const summary = await call("/api/admin/summary", { token: admin });
-    assert(summary.data.counts.clubs === 10, "admin clubs");
-    const made = await call("/api/clubs", { token: chris, body: { name: "Pickup line", category: "school", description: "Parents from afternoon pickup." } });
+    assert(summary.data.counts.clubs === 11, "admin clubs");
+    const made = await call("/api/clubs", { token: chris, body: { name: "Pickup line", category: "school", description: "Parents from afternoon pickup.", area: "Ocala, FL" } });
     assert(made.status === 201 && made.data.club?.id && made.data.club.category === "school" && made.data.club.name === "Pickup line", `social circle ${made.status} ${made.data.error ?? made.data.club?.category}`);
+    assert(made.data.club.area === "Ocala, FL", "created circle stores Area / City");
     const opened = await call(`/api/clubs/${made.data.club.id}`, { token: chris });
-    assert(opened.status === 200 && opened.data.club.name === "Pickup line", "created circle opens");
+    assert(opened.status === 200 && opened.data.club.name === "Pickup line" && opened.data.club.area === "Ocala, FL", "created circle opens");
     const listed = await call("/api/home", { token: chris });
     assert(listed.data.clubs.some((club: { id: string }) => club.id === made.data.club.id), "created circle stays on home");
     const dale = await login("dale@pros.example");
@@ -573,7 +579,7 @@ async function main() {
       daleBlocked.status === 403 && daleBlocked.data.error === "Only members can create circles. Pros join circles by invitation.",
       `pro cannot start a circle ${daleBlocked.status} ${daleBlocked.data.error ?? ""}`,
     );
-    const hostCircle = await call("/api/clubs", { token: chris, body: { name: "Dale's block", category: "neighborhood", description: "People on Dale's street." } });
+    const hostCircle = await call("/api/clubs", { token: chris, body: { name: "Dale's block", category: "neighborhood", description: "People on Dale's street.", area: "Ocala, FL" } });
     assert(hostCircle.status === 201, `member starts the circle a pro cannot ${hostCircle.status} ${hostCircle.data.error ?? ""}`);
     const daleInvite = await call(`/api/clubs/${hostCircle.data.club.id}/invites`, { token: chris, body: { role: "parent", name: "Holly Grant" } });
     assert(daleInvite.status === 201, `member invites a pro ${daleInvite.status} ${daleInvite.data.error ?? ""}`);
@@ -581,10 +587,45 @@ async function main() {
     const hollyJoin = await call(`/api/invites/${daleInvite.data.token}/accept`, { method: "POST", token: holly });
     assert(hollyJoin.status === 200 && hollyJoin.data.clubId === hostCircle.data.club.id, `pro joins as a member ${hollyJoin.status} ${hollyJoin.data.error ?? ""}`);
     const mayaLogin = await login("maya@ocala.example");
-    const mayaCircle = await call("/api/clubs", { token: mayaLogin, body: { name: "Maya's street", category: "neighborhood" } });
+    const mayaCircle = await call("/api/clubs", { token: mayaLogin, body: { name: "Maya's street", category: "neighborhood", area: "Ocala, FL" } });
     assert(mayaCircle.status === 201, `customer starts a circle ${mayaCircle.status} ${mayaCircle.data.error ?? ""}`);
     const badGroup = await call("/api/clubs", { token: chris, body: { name: "Not a trade", category: "babysitting" } });
     assert(badGroup.status === 400, "a service is not a kind of circle");
+    const agentMade = await call("/api/clubs", {
+      token: chris,
+      body: { name: "Marion Agent Circle", context: "agents", category: "agents", area: "Marion County, FL", description: "Agents covering Marion County." },
+    });
+    assert(agentMade.status === 201 && agentMade.data.club.kind === "agents" && agentMade.data.club.area === "Marion County, FL", `agent circle ${agentMade.status} ${agentMade.data.error ?? ""}`);
+    const agentOpened = await call(`/api/clubs/${agentMade.data.club.id}`, { token: chris });
+    assert(agentOpened.data.club.kind === "agents" && agentOpened.data.club.area === "Marion County, FL", "agent circle opens with its Area / City");
+    const areaSaved = await call(`/api/clubs/${made.data.club.id}`, { method: "PATCH", token: chris, body: { area: "Belleview, FL" } });
+    assert(areaSaved.status === 200 && areaSaved.data.area === "Belleview, FL", `area update ${areaSaved.data.error ?? ""}`);
+    const areaRead = await call(`/api/clubs/${made.data.club.id}`, { token: chris });
+    assert(areaRead.data.club.area === "Belleview, FL", "circle read returns the saved Area / City");
+    const blankArea = await call(`/api/clubs/${made.data.club.id}`, { method: "PATCH", token: chris, body: { area: " " } });
+    assert(blankArea.status === 400, "blank Area / City is rejected");
+    await call(`/api/clubs/${made.data.club.id}`, { method: "PATCH", token: chris, body: { area: "Ocala, FL" } });
+    const eastInvite = await call("/api/clubs/club_east/invites", { token: chris, body: { role: "parent", name: "Area Guest" } });
+    const eastPreview = await call(`/api/invites/${eastInvite.data.token}`);
+    assert(eastPreview.data.area === "Ocala, FL", "invite preview includes the circle Area / City");
+    const gainesvilleInvite = await call("/api/clubs/club_gainesville_agents/invites", { token: chris, body: { role: "parent", name: "Gainesville Guest" } });
+    const gainesvillePreview = await call(`/api/invites/${gainesvilleInvite.data.token}`);
+    assert(gainesvillePreview.data.area === "Gainesville, FL" && gainesvillePreview.data.kind === "agents", "agent invite preview keeps the market");
+    const eastScoped = await call("/api/search?scope=in&category=all&clubId=club_east", { token: chris });
+    assert(eastScoped.data.area === "Ocala, FL", "search scopes to the active circle Area / City");
+    const eastProIds = new Set((await call("/api/clubs/club_east", { token: chris })).data.providers.map((pro: { id: string }) => pro.id));
+    assert(eastScoped.data.sitters.every((sitter: { id: string }) => eastProIds.has(sitter.id)), "east search stays inside that circle");
+    const gainesvilleScoped = await call("/api/search?scope=in&category=babysitting&clubId=club_gainesville_agents", { token: chris });
+    assert(gainesvilleScoped.data.area === "Gainesville, FL", "switching circles changes the Area / City scope");
+    const jessGainesville = gainesvilleScoped.data.sitters.find((sitter: { id: string; coverage: string }) => sitter.id === "usr_jess");
+    assert(jessGainesville?.coverage === "in", "jess serves the Gainesville agent circle");
+    const eastClub = await call("/api/clubs/club_east", { token: chris });
+    const daleEast = eastClub.data.providers.find((pro: { id: string; coverage?: string }) => pro.id === "usr_dale");
+    assert(daleEast?.coverage === "in", "dale serves the Ocala East circle");
+    assert(placeFromCircleArea("Marion County, FL").county === "Marion", "county Area / City parses");
+    assert(placeFromCircleArea("Ocala, FL").city === "Ocala" && placeFromCircleArea("Ocala, FL").county === "Marion", "city Area / City maps to its county");
+    assert(coverageForCircleArea({ places: [{ kind: "county", name: "Alachua" }], zips: [], radiusMiles: null, baseZip: null, note: null }, "Gainesville, FL") === "in", "gainesville circle matches alachua coverage");
+    assert(parseCircleArea("  The Villages, FL  ") === "The Villages, FL", "Area / City trims");
     const proInvite = await call("/api/clubs/club_east/invites", {
       token: chris,
       body: { role: "sitter", name: "Tim Wood", service: "handyman", note: "He hung our shelves and left the place clean." },
@@ -654,7 +695,7 @@ async function main() {
     assert(adminBooking.data.booking.platformFeeCents === 720, "admin sees fee");
     const publicCategories = await call("/api/categories");
     assertNoFee(publicCategories.data, "public categories");
-    assert(!publicCategories.data.categories.some((item: { slug: string }) => item.slug === "neighborhood"), "group labels are not services");
+    assert(!publicCategories.data.categories.some((item: { slug: string }) => item.slug === "neighborhood" || item.slug === "agents"), "group labels are not services");
     assert(
       publicCategories.data.categories.find((item: { slug: string; summary: string }) => item.slug === "babysitting")?.summary ===
         "Sitters the people in your circles already love.",

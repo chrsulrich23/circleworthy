@@ -49,7 +49,7 @@ export function BookPage() {
   const [endTime, setEndTime] = useState("22:00");
   const [notes, setNotes] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [clubId, setClubId] = useState("");
+  const [clubId, setClubId] = useState(params.get("club") || "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -63,7 +63,8 @@ export function BookPage() {
   useEffect(() => {
     if (!category) return;
     const wanted = params.get("provider");
-    api<{ sitters: Provider[] }>(`/api/search?scope=in&category=${encodeURIComponent(category)}`)
+    const club = params.get("club");
+    api<{ sitters: Provider[] }>(`/api/search?scope=in&category=${encodeURIComponent(category)}${club ? `&clubId=${encodeURIComponent(club)}` : ""}`)
       .then((data) => {
         setProviders(data.sitters);
         const match = wanted ? data.sitters.find((person) => person.id === wanted) : undefined;

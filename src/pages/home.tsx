@@ -7,7 +7,8 @@ import type { Booking, User } from "../types";
 import { formatDate, formatTime, isoOffset, statusLabel } from "../format";
 import { isCareCategory } from "../../shared/care";
 import { chargeLabel } from "../../shared/price";
-import { Avatar, ErrorNote, PrivacyPromise, StatusPill, messageOf, useTitle } from "../ui";
+import { circleAreaLabel } from "../../shared/circle-area";
+import { AreaBadge, Avatar, ErrorNote, PrivacyPromise, StatusPill, messageOf, useTitle } from "../ui";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
@@ -289,14 +290,17 @@ function ClubList({ clubs, provider = false }: { clubs: ClubSummary[]; provider?
         <div key={club.id} className="circle-row-wrap" style={{ boxShadow: `inset 4px 0 0 ${tone.stroke}` }}>
           <Link className="card-link circle-row-main" to={`/clubs/${club.id}`} data-testid="circle-row" data-circle={club.id} data-color={tone.stroke} data-unread={club.unreadCount ?? 0}>
             <span className="tone-dot" style={{ background: tone.stroke }} aria-hidden="true" />
-            <span>
+            <span className="circle-row-copy">
               <strong>{club.name}</strong>
+              <AreaBadge area={circleAreaLabel(club.area, club.city)} />
               <span className="muted small">
                 {provider
                   ? club.memberCount == null
                     ? club.businessName || "Business network"
                     : people
-                  : club.kind === "business" || club.kind === "agents"
+                  : club.kind === "agents"
+                  ? `${club.businessName || "Real Estate Agent Circle"} · ${club.sitterCount} ${club.sitterCount === 1 ? "pro" : "pros"}`
+                  : club.kind === "business"
                   ? `${club.businessName || "Business network"} · ${club.sitterCount} ${club.sitterCount === 1 ? "pro" : "pros"}`
                   : `${club.categoryName} · ${people} · ${club.sitterCount} ${club.sitterCount === 1 ? "pro" : "pros"}`}
               </span>
