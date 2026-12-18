@@ -103,7 +103,7 @@ function arrange(circles: ClusterCircle[], overlaps: ClusterOverlap[], columns: 
   return slots.filter((circle): circle is ClusterCircle => Boolean(circle));
 }
 
-function layout(count: number, width: number, canCreate: boolean) {
+function layout(count: number, width: number, canCreate: boolean, scales: number[] = []) {
   const pad = 14;
   const n = Math.min(8, Math.max(0, count));
   const plusD = 88;
@@ -116,7 +116,14 @@ function layout(count: number, width: number, canCreate: boolean) {
   const ratio = n <= 3 ? 0.68 : 0.8;
   const span = n === 3 ? 1 + ratio : 1 + Math.max(0, usedCols - 1) * ratio;
   const fit = (width - pad * 2) / span;
-  const d = Math.max(136, Math.min(n <= 3 ? 220 : 200, fit));
+  const baseD = Math.max(136, Math.min(n <= 3 ? 220 : 200, fit));
+  const scaleOf = (index: number) => {
+    const value = scales[index];
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 1;
+  };
+  // Keep the original spacing; if a grown circle would poke past the card edge, the whole
+  // layout is scaled down uniformly at the end (which keeps every size ratio intact).
+  const d = baseD;
   const dist = d * ratio;
   const originX = pad + d / 2;
   const rings: Box[] = [];
@@ -142,6 +149,8 @@ function layout(count: number, width: number, canCreate: boolean) {
     ring.nx = (dx / len) * nudge;
     ring.ny = (dy / len) * nudge;
   }
+  // Apply each circle's own size around its centre; spacing stays based on the layout diameter.
+  for (let index = 0; index < rings.length; index += 1) rings[index].d = d * scaleOf(index);
   let maxX = pad;
   let maxY = pad;
   for (const ring of rings) {
@@ -173,7 +182,75 @@ function layout(count: number, width: number, canCreate: boolean) {
     for (const ring of rings) ring.cx += shift;
     if (plus) plus.cx += shift;
   }
+  let minX = Infinity;
+  let minY = Infinity;
+  maxX = -Infinity;
+  maxY = -Infinity;
+  for (const ring of plus ? [...rings, plus] : rings) {
+    minX = Math.min(minX, ring.cx - ring.d / 2);
+    minY = Math.min(minY, ring.cy - ring.d / 2);
+    maxX = Math.max(maxX, ring.cx + ring.d / 2);
+    maxY = Math.max(maxY, ring.cy + ring.d / 2);
+  }
+  if (rings.length === 0 && !plus) {
+    minX = 0;
+    minY = 0;
+    maxX = 0;
+    maxY = 0;
+  }
+  const edge = 6;
+  const contentW = maxX - minX;
+  if (contentW > width - edge * 2 && contentW > 0) {
+    // Something (usually a circle grown past 1x) sticks out: shrink everything evenly about the
+    // content centre so nothing clips and the relative circle sizes stay the same.
+    const k = (width - edge * 2) / contentW;
+    const ox = (minX + maxX) / 2;
+    const oy = minY;
+    for (const ring of plus ? [...rings, plus] : rings) {
+      ring.cx = ox + (ring.cx - ox) * k;
+      ring.cy = oy + (ring.cy - oy) * k;
+      ring.d *= k;
+      ring.nx *= k;
+      ring.ny *= k;
+    }
+    minX = ox + (minX - ox) * k;
+    maxX = ox + (maxX - ox) * k;
+    maxY = oy + (maxY - oy) * k;
+  }
+  let dx = 0;
+  let dy = Math.max(0, edge - minY);
+  if (maxX - minX <= width - edge * 2) dx = (width - (maxX - minX)) / 2 - minX;
+  else dx = edge - minX;
+  if (dx !== 0 || dy !== 0) {
+    for (const ring of rings) {
+      ring.cx += dx;
+      ring.cy += dy;
+    }
+    if (plus) {
+      plus.cx += dx;
+      plus.cy += dy;
+    }
+    maxY += dy;
+  }
   return { height: Math.ceil(maxY + pad), rings, plus };
+}
+
+/**
+ * Homepage circle sizing: each circle grows smoothly with how many people are in it.
+ * Clamped logarithmic curve, about 0.86x of the base diameter for a 1-person circle up to
+ * 1.18x at 200+ people, so 3 -> 15 -> 50 -> 200 is clearly visible without tiny circles
+ * becoming hard to read/tap or big circles swallowing their neighbours.
+ */
+const SIZE_MIN_SCALE = 0.86;
+const SIZE_MAX_SCALE = 1.18;
+const SIZE_FULL_AT = 200;
+
+export function circleSizeScale(circle: Pick<ClusterCircle, "memberCount">) {
+  // Member list privacy hides the count (null): keep a neutral size so nothing leaks.
+  if (circle.memberCount == null || !Number.isFinite(circle.memberCount)) return 1;
+  const n = Math.max(1, circle.memberCount);
+  const t = Math.min(1, Math.log(n) / Math.log(SIZE_FULL_AT));
+  return SIZE_MIN_SCALE + (SIZE_MAX_SCALE - SIZE_MIN_SCALE) * t;
 }
 
 function sharedLine(overlap: ClusterOverlap) {
@@ -263,7 +340,8 @@ export function CircleCluster({
   const tapMode = !directOpen && (!fineHover || narrowScreen);
   const columns = Math.min(8, circles.length) <= 6 || width < 760 ? 2 : 3;
   const shown = arrange(circles.slice(0, 8), overlaps, columns);
-  const placed = layout(shown.length, width, canCreate);
+  const scales = shown.map((circle) => circleSizeScale(circle));
+  const placed = layout(shown.length, width, canCreate, scales);
   const byId = new Map(shown.map((circle, index) => [circle.id, { circle, index, box: placed.rings[index] } satisfies Placed]));
   const visibleOverlaps = directOpen
     ? []
@@ -357,6 +435,7 @@ export function CircleCluster({
                   data-circle={circle.id}
                   data-color={key}
                   data-unread={unread}
+                  data-scale={(scales[index] ?? 1).toFixed(3)}
                   aria-label={label}
                   aria-expanded={preview?.id === circle.id}
                   onClick={() => toggleCircle(circle.id)}
@@ -372,6 +451,7 @@ export function CircleCluster({
                   data-circle={circle.id}
                   data-color={key}
                   data-unread={unread}
+                  data-scale={(scales[index] ?? 1).toFixed(3)}
                   aria-label={label}
                   onMouseEnter={() => armHover(circle.id)}
                   onMouseLeave={scheduleLeave}
