@@ -84,6 +84,7 @@ import {
   publicTrust,
   viewerCircles,
   publicOrigin,
+  trackRequestOrigin,
   ratingExpr,
   requiredText,
   sampleInvite,
@@ -104,6 +105,7 @@ syncCatalog();
 ensureCircleGroups();
 
 const app = express();
+app.use(trackRequestOrigin);
 app.use(cors({ origin: true, allowedHeaders: ["Content-Type", "Authorization"] }));
 app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: false }));

@@ -73,7 +73,7 @@ export function statusLabel(status: string) {
 }
 
 export function verificationCopy(status: string) {
-  if (status === "verified") return "Verified (placeholder)";
+  if (status === "verified") return "✓ Verified";
   if (status === "pending") return "Check pending";
   return "No ID check yet";
 }

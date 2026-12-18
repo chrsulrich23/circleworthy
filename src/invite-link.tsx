@@ -2,6 +2,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { brand } from "../shared/brand";
 import { cleanSmsPhone, inviteQrSvg, inviteShareBody, inviteSmsHref } from "../shared/qr";
 
+/**
+ * Make sure a link shown, copied, texted, shared, or encoded in the QR code always
+ * points at the site the person is actually using. Relative paths get the current
+ * origin, and a localhost link returned by a misconfigured server is rewritten to
+ * the live origin when the app is not running on localhost.
+ */
+export function liveLinkUrl(url: string) {
+  if (typeof window === "undefined" || !url) return url;
+  const here = window.location.origin;
+  const isLocal = (host: string) => /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(host);
+  try {
+    const parsed = new URL(url, here);
+    const relative = !/^[a-z][a-z0-9+.-]*:/i.test(url.trim());
+    if (relative || (!isLocal(window.location.hostname) && isLocal(parsed.hostname))) {
+      return here + parsed.pathname + parsed.search + parsed.hash;
+    }
+    return url;
+  } catch {
+    return url;
+  }
+}
+
 export function InviteLink({
   url,
   message,
@@ -17,11 +39,13 @@ export function InviteLink({
   const [error, setError] = useState<string | null>(null);
   const [phone, setPhone] = useState(initialPhone);
   const frame = useRef<HTMLDivElement>(null);
-  const svg = useMemo(() => inviteQrSvg(url), [url]);
+  const liveUrl = liveLinkUrl(url);
+  const liveMessage = message && liveUrl !== url ? message.split(url).join(liveUrl) : message;
+  const svg = useMemo(() => inviteQrSvg(liveUrl), [liveUrl]);
 
   useEffect(() => {
     frame.current?.scrollIntoView({ block: "center" });
-  }, [url]);
+  }, [liveUrl]);
 
   useEffect(() => {
     setPhone(initialPhone);
@@ -29,7 +53,7 @@ export function InviteLink({
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(liveUrl);
       setCopied(true);
       setError(null);
     } catch {
@@ -39,16 +63,16 @@ export function InviteLink({
   }
 
   async function share() {
-    const body = inviteShareBody(url, message);
+    const body = inviteShareBody(liveUrl, liveMessage);
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: `${brand.name} invite`, text: body, url });
+        await navigator.share({ title: `${brand.name} invite`, text: body, url: liveUrl });
         return;
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
       }
     }
-    window.location.href = inviteSmsHref(url, message, phone);
+    window.location.href = inviteSmsHref(liveUrl, liveMessage, phone);
   }
 
   const addressed = cleanSmsPhone(phone);
@@ -63,14 +87,14 @@ export function InviteLink({
       </label>
       {addressed ? (
         <>
-          <a className="btn btn-primary btn-block" data-testid="text-invite" href={inviteSmsHref(url, message, phone)}>Text invite to {phone.trim()}</a>
+          <a className="btn btn-primary btn-block" data-testid="text-invite" href={inviteSmsHref(liveUrl, liveMessage, phone)}>Text invite to {phone.trim()}</a>
           <button className="btn btn-ghost btn-block" type="button" data-testid="share-invite" onClick={share}>Share link</button>
         </>
       ) : (
         <button className="btn btn-primary btn-block" type="button" data-testid="share-invite" onClick={share}>Share / Text link</button>
       )}
       <button className="btn btn-ghost btn-block" type="button" data-testid="copy-invite" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
-      <p className="invite-url" data-testid={urlTestId ?? "invite-url"}>{url}</p>
+      <p className="invite-url" data-testid={urlTestId ?? "invite-url"}>{liveUrl}</p>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   );

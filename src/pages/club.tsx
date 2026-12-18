@@ -18,7 +18,7 @@ import { ratingTier, type ProScore } from "../../shared/score";
 import type { Booking, Child, ServiceCategory } from "../types";
 import { FieldInputs, detailPayload } from "../fields";
 import { CheckInButton } from "../checkin";
-import { InviteLink } from "../invite-link";
+import { InviteLink, liveLinkUrl } from "../invite-link";
 import { InvitePro } from "../invite-pro";
 import { ShareToCircles } from "../share";
 import { QuoteRequest } from "../quote";
@@ -854,7 +854,7 @@ function AgentTools({ clubId }: { clubId: string }) {
       <form className="card stack" style={{ padding: 16 }} onSubmit={share}>
         <label className="field"><span>Client email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <button className="btn btn-primary btn-block">Share trusted pros with my client</button>
-        {link && <p className="small"><a href={link}>{link}</a></p>}
+        {link && <p className="small"><a href={liveLinkUrl(link)}>{liveLinkUrl(link)}</a></p>}
       </form>
       <form className="card stack" style={{ padding: 16 }} onSubmit={refer}>
         <label className="field"><span>Client name</span><input value={name} onChange={(event) => setName(event.target.value)} /></label>

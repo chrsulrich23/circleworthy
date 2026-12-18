@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { areaLine, storedArea } from "../shared/area.ts";
@@ -178,8 +179,69 @@ export function checkPassword(password: string, hash: string | null) {
   return bcrypt.compareSync(password, hash);
 }
 
-export function publicOrigin() {
-  return (process.env.PUBLIC_URL || "http://localhost:5173").replace(/\/$/, "");
+/** Minimal shape of an Express request, so lib.ts does not depend on Express types. */
+export type OriginRequest = {
+  protocol?: string;
+  get(name: string): string | undefined;
+  headers?: Record<string, unknown>;
+};
+
+const originRequests = new AsyncLocalStorage<OriginRequest>();
+
+/**
+ * Express middleware: remembers the current request so publicOrigin() can derive the
+ * public host from it when no PUBLIC_URL / RENDER_EXTERNAL_URL is configured.
+ */
+export function trackRequestOrigin(req: OriginRequest, _res: unknown, next: () => void) {
+  originRequests.run(req, next);
+}
+
+function cleanOrigin(value: string | undefined) {
+  const text = (value ?? "").trim().replace(/\/+$/, "");
+  if (!text) return "";
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : "https://" + text);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    return url.origin;
+  } catch {
+    return "";
+  }
+}
+
+function isLocalHost(host: string) {
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
+}
+
+function originFromRequest(req: OriginRequest) {
+  const header = (name: string) => String(req.get(name) ?? "").split(",")[0].trim();
+  const host = header("x-forwarded-host") || header("host");
+  if (!host || /[\s/]/.test(host)) return "";
+  const forwarded = header("x-forwarded-proto").toLowerCase();
+  const proto = forwarded === "http" || forwarded === "https"
+    ? forwarded
+    : req.protocol === "http" || req.protocol === "https"
+      ? req.protocol
+      : isLocalHost(host) ? "http" : "https";
+  return proto + "://" + host;
+}
+
+/**
+ * Public origin used in invite, share, QR, magic, reset, and consent links.
+ * Order: PUBLIC_URL, RENDER_EXTERNAL_URL (set automatically by Render), the incoming
+ * request's forwarded host/proto, then https://circleworthy.onrender.com in production
+ * or http://localhost:5173 in local dev.
+ */
+export function publicOrigin(req?: OriginRequest) {
+  const configured = cleanOrigin(process.env.PUBLIC_URL);
+  if (configured) return configured;
+  const render = cleanOrigin(process.env.RENDER_EXTERNAL_URL);
+  if (render) return render;
+  const current = req ?? originRequests.getStore();
+  if (current) {
+    const derived = originFromRequest(current);
+    if (derived) return derived;
+  }
+  return process.env.NODE_ENV === "production" ? "https://circleworthy.onrender.com" : "http://localhost:5173";
 }
 
 export function requiredText(value: unknown, label: string, max: number) {

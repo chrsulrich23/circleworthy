@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { demoAccounts, demoPassword } from "../../shared/demo";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { childLabel, dayNames, dayShort, dollarsToCents, formatTime, isoOffset, verificationCopy } from "../format";
+import { childLabel, dayNames, dayShort, dollarsToCents, formatTime, isoOffset } from "../format";
 import { anchorCents, ballparkNote, type PricingMode } from "../../shared/price";
 import { PriceTag } from "../price";
 import { isCareCategory } from "../../shared/care";
@@ -48,7 +48,7 @@ export function SearchPage() {
   const [pets, setPets] = useState(false);
   const [minKids, setMinKids] = useState("");
   const [date, setDate] = useState("");
-  const [category, setCategory] = useState("babysitting");
+  const [category, setCategory] = useState("all");
   const [specialty, setSpecialty] = useState("");
   const [rateLabel, setRateLabel] = useState("hour");
   const [categories, setCategories] = useState<{ slug: string; name: string; subServices?: string[] }[]>([]);
@@ -344,7 +344,7 @@ export function SitterPage() {
         {sitter.maxKids && <span className="pill pill-neutral">Up to {sitter.maxKids} kids</span>}
         <VerifyPill status={sitter.verificationStatus} />
       </div>
-      <p className="small muted">The badge is set by an admin. A background-check company can be plugged in later. It is not connected now. {verificationCopy(sitter.verificationStatus)}.</p>
+      {sitter.verificationStatus === "verified" && <p className="small muted">Verified by a circle admin.</p>}
       {(data.services ?? []).length > 0 && (
         <div className="checks">
           {(data.services ?? []).map((service) => (
