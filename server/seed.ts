@@ -335,10 +335,10 @@ function ensureNobleNetwork() {
   }
   if (!get("SELECT 1 AS ok FROM clubs WHERE id = 'club_noble'")) {
     run(
-      `INSERT INTO clubs (id, name, description, category, city, created_by, created_at, kind, join_policy, invite_policy, business_name)
+      `INSERT INTO clubs (id, name, description, category, city, created_by, created_at, kind, join_policy, invite_policy, business_name, hide_members)
        VALUES ('club_noble', 'Noble Home Inspections Network',
         'Customers from Noble Home Inspections. The pros we trust for the repairs on the report.',
-        'business', 'Ocala', 'usr_chris', ?, 'business', 'auto', 'owners', 'Noble Home Inspections')`,
+        'business', 'Ocala', 'usr_chris', ?, 'business', 'auto', 'owners', 'Noble Home Inspections', 1)`,
       [ts],
     );
   }
@@ -369,10 +369,10 @@ function ensureNobleNetwork() {
   }
   if (!get("SELECT 1 AS ok FROM clubs WHERE id = 'club_noble_agents'")) {
     run(
-      `INSERT INTO clubs (id, name, description, category, city, created_by, created_at, kind, join_policy, invite_policy, business_name, parent_club_id)
+      `INSERT INTO clubs (id, name, description, category, city, created_by, created_at, kind, join_policy, invite_policy, business_name, parent_club_id, hide_members)
        VALUES ('club_noble_agents', 'Noble Agent Partners',
         'Real estate agents who share Noble''s trusted pros with their clients.',
-        'business', 'Ocala', 'usr_chris', ?, 'agents', 'auto', 'owners', 'Noble Home Inspections', 'club_noble')`,
+        'business', 'Ocala', 'usr_chris', ?, 'agents', 'auto', 'owners', 'Noble Home Inspections', 'club_noble', 1)`,
       [ts],
     );
   }

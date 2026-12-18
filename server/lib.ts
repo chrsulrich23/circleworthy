@@ -637,7 +637,7 @@ export function assertCanProvide(user: UserRow, category: string) {
 
 export function trustFor(providerId: string, viewerId: string) {
   const friendsUsed = all<{ id: string; name: string }>(
-    `SELECT DISTINCT u.id, u.name
+    `SELECT DISTINCT u.id, CASE WHEN (u.id = ? OR EXISTS (SELECT 1 FROM club_members fm JOIN club_members ft ON ft.club_id = fm.club_id AND ft.user_id = u.id JOIN clubs fc ON fc.id = fm.club_id AND IFNULL(fc.kind, 'friends') = 'friends' WHERE fm.user_id = ? AND (fm.is_admin = 1 OR (IFNULL(fc.hide_members, 0) = 0 AND IFNULL(ft.hide_profile, 0) = 0)))) THEN u.name ELSE 'A circle member' END AS name
      FROM bookings b
      JOIN users u ON u.id = b.parent_id
      WHERE b.provider_id = ?
@@ -650,10 +650,10 @@ export function trustFor(providerId: string, viewerId: string) {
        )
        AND (b.club_id IS NULL OR b.club_id NOT IN (SELECT id FROM clubs WHERE kind = 'business'))
      ORDER BY u.name`,
-    [providerId, viewerId],
+    [viewerId, viewerId, providerId, viewerId],
   );
   const vouches = all<{ id: string; body: string; name: string; club: string }>(
-    `SELECT v.id, v.body, u.name, c.name AS club
+    `SELECT v.id, v.body, CASE WHEN (v.voucher_id = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = v.club_id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL((SELECT hc.hide_members FROM clubs hc WHERE hc.id = v.club_id), 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = v.club_id AND hm.user_id = v.voucher_id), 0) = 0)) THEN u.name ELSE 'A circle member' END AS name, c.name AS club
      FROM vouches v
      JOIN users u ON u.id = v.voucher_id
      JOIN clubs c ON c.id = v.club_id
@@ -661,7 +661,7 @@ export function trustFor(providerId: string, viewerId: string) {
        AND v.club_id IN (SELECT club_id FROM club_members WHERE user_id = ?)
        AND IFNULL(c.kind, 'friends') = 'friends'
      ORDER BY v.created_at DESC`,
-    [providerId, viewerId],
+    [viewerId, viewerId, providerId, viewerId],
   );
   return { friendsUsed, vouches };
 }
@@ -1112,6 +1112,7 @@ type ClubListRow = {
   color: string | null;
   join_policy: string | null;
   invite_policy: string | null;
+  hide_members?: number | null;
   is_admin: number;
   member_count: number;
   sitter_count: number;
@@ -1119,7 +1120,7 @@ type ClubListRow = {
 
 function clubListDto(row: ClubListRow) {
   const kind = row.kind === "business" || row.kind === "agents" ? row.kind : "friends";
-  const hiddenMembers = kind !== "friends" && row.is_admin !== 1;
+  const hiddenMembers = (kind !== "friends" || row.hide_members === 1) && row.is_admin !== 1;
   return {
     id: row.id,
     name: row.name,
@@ -1348,7 +1349,7 @@ export function prosForCircles(clubIds: string[]) {
 
 export function clubsFor(user: UserRow) {
   const clubs = all<ClubListRow>(
-    `SELECT c.id, c.name, c.description, c.category, c.city, c.kind, c.business_name, c.color, c.join_policy, c.invite_policy,
+    `SELECT c.id, c.name, c.description, c.category, c.city, c.kind, c.business_name, c.color, c.join_policy, c.invite_policy, c.hide_members,
             sc.name AS category_name,
             COALESCE((SELECT cm.is_admin FROM club_members cm WHERE cm.club_id = c.id AND cm.user_id = ?), 0) AS is_admin,
             (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id) AS member_count,
@@ -1398,6 +1399,7 @@ export type CircleShowcase = {
   providerName: string;
   companyName: string | null;
   memberFirstName: string;
+  memberId?: string | null;
   summary: string | null;
   photos: { id: string; photoUrl: string; caption: string }[];
 };
@@ -1420,6 +1422,7 @@ export function circleShowcase(clubId: string, viewer: UserRow): CircleShowcase[
     company_name: string | null;
     business_name: string | null;
     parent_name: string;
+    parent_id: string | null;
     review_id: string | null;
     review_photo: string | null;
   }>(
@@ -1427,6 +1430,7 @@ export function circleShowcase(clubId: string, viewer: UserRow): CircleShowcase[
             b.completion_summary, b.completion_photo,
             sp.name AS provider_name, sp.company_name, sp.business_name,
             pa.name AS parent_name,
+            b.parent_id,
             (SELECT r.id FROM reviews r
               WHERE r.booking_id = b.id AND r.author_id = b.parent_id
                 AND r.photo_url IS NOT NULL AND r.photo_url != ''
@@ -1462,6 +1466,7 @@ export function circleShowcase(clubId: string, viewer: UserRow): CircleShowcase[
       categoryName: row.category_name,
       providerName: row.provider_name,
       companyName: care ? null : companyLabel(row),
+      memberId: row.parent_id,
       memberFirstName: firstName(row.parent_name || ""),
       summary: row.completion_summary,
       photos,
@@ -1533,20 +1538,21 @@ export function viewerCircles(providerId: string, viewerId: string) {
 }
 
 export function circleFeed(userId: string) {
-  const posts = all<{ id: string; body: string; created_at: string; author: string; photo_url: string | null; circle: string }>(
-    `SELECT p.id, p.body, p.created_at, u.name AS author, u.photo_url, c.name AS circle
+  const posts = all<{ id: string; body: string; created_at: string; author: string; photo_url: string | null; circle: string; author_visible: number }>(
+    `SELECT p.id, p.body, p.created_at, u.name AS author, u.photo_url, c.name AS circle,
+            CASE WHEN (p.author_id = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = p.club_id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL(c.hide_members, 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = p.club_id AND hm.user_id = p.author_id), 0) = 0)) THEN 1 ELSE 0 END AS author_visible
      FROM posts p
      JOIN clubs c ON c.id = p.club_id AND IFNULL(c.kind, 'friends') = 'friends'
      JOIN club_members cm ON cm.club_id = c.id AND cm.user_id = ?
      JOIN users u ON u.id = p.author_id
      ORDER BY p.created_at DESC LIMIT 12`,
-    [userId],
+    [userId, userId, userId],
   ).map((row) => ({
     id: row.id,
     kind: "post" as const,
     body: row.body,
-    author: row.author,
-    photoUrl: row.photo_url,
+    author: row.author_visible === 1 ? row.author : "A circle member",
+    photoUrl: row.author_visible === 1 ? row.photo_url : null,
     circle: row.circle,
     createdAt: row.created_at,
   }));
@@ -1560,8 +1566,10 @@ export function circleFeed(userId: string) {
     photo_url: string | null;
     note: string | null;
     source_mine: number;
+    sharer_visible: number;
   }>(
     `SELECT cp.id, cp.created_at, cp.note, pro.name AS pro, dest.name AS dest, src.name AS source, sharer.name AS sharer,
+            CASE WHEN (cp.added_by = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = dest.id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL(dest.hide_members, 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = dest.id AND hm.user_id = cp.added_by), 0) = 0)) THEN 1 ELSE 0 END AS sharer_visible,
             sharer.photo_url,
             CASE WHEN srcm.user_id IS NOT NULL THEN 1 ELSE 0 END AS source_mine
      FROM club_providers cp
@@ -1573,8 +1581,9 @@ export function circleFeed(userId: string) {
      LEFT JOIN users sharer ON sharer.id = cp.added_by
      WHERE cp.shared_from_club_id IS NOT NULL
      ORDER BY cp.created_at DESC LIMIT 12`,
-    [userId, userId],
+    [userId, userId, userId, userId],
   ).map((row) => {
+    if (row.sharer_visible !== 1) row = { ...row, sharer: "A circle member", photo_url: null };
     const from = row.source && row.source_mine === 1 ? ` from ${row.source}` : "";
     const note = row.note ? ` “${row.note}”` : "";
     return {

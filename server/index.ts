@@ -1082,6 +1082,7 @@ function loadClub(id: string) {
     business_name: string | null;
     parent_club_id: string | null;
     color: string | null;
+    hide_members: number | null;
   }>("SELECT * FROM clubs WHERE id = ?", [id]);
   if (!club) throw new HttpError(404, "That circle doesn't exist.");
   return club;
@@ -1196,7 +1197,22 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
   const adminViewer = user.role === "admin" || isAdmin(user.id, club.id);
   const business = isBusinessClub(club);
   const agents = club.kind === "agents";
-  const hiddenPeople = privateClub(club.kind) && !adminViewer;
+  const hideMembers = club.hide_members === 1;
+  const hiddenPeople = hideMembers && !adminViewer;
+  const seesAllNames = adminViewer;
+  // Members who hid their profile in this circle (admins, and the member themself, still see the name).
+  const hiddenProfiles = new Set(
+    all<{ user_id: string }>("SELECT user_id FROM club_members WHERE club_id = ? AND hide_profile = 1", [club.id]).map(
+      (row) => row.user_id,
+    ),
+  );
+  const nameHidden = (memberId: string) =>
+    !seesAllNames && memberId !== user.id && (hideMembers || hiddenProfiles.has(memberId));
+  const myProfileHidden =
+    get<{ hide_profile: number }>("SELECT hide_profile FROM club_members WHERE club_id = ? AND user_id = ?", [
+      club.id,
+      user.id,
+    ])?.hide_profile === 1;
   const memberCount = Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM club_members WHERE club_id = ?", [club.id])?.n ?? 0);
   const members = proViewer || hiddenPeople
     ? []
@@ -1206,6 +1222,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         photo_url: string | null;
         city: string | null;
         is_admin: number;
+        hide_profile: number;
         referrer_id: string | null;
         referrer_name: string | null;
         role: UserRow["role"];
@@ -1215,17 +1232,20 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         instagram_url: string | null;
       }>(
         `SELECT u.id, u.name, u.photo_url, u.city, u.role, u.date_of_birth, u.guardian_consent_status,
-                u.facebook_url, u.instagram_url, cm.is_admin, cm.referrer_id, ref.name AS referrer_name
+                u.facebook_url, u.instagram_url, cm.is_admin, cm.hide_profile, cm.referrer_id, ref.name AS referrer_name
          FROM club_members cm
          JOIN users u ON u.id = cm.user_id
          LEFT JOIN users ref ON ref.id = cm.referrer_id
          WHERE cm.club_id = ? ORDER BY cm.is_admin DESC, u.name`,
         [club.id],
-      ).map((row) => {
+      )
+        .filter((row) => seesAllNames || row.id === user.id || row.hide_profile !== 1)
+        .map((row) => {
         const minor = proIsMinor(row);
         return {
           id: row.id,
           name: row.name,
+          profileHidden: row.hide_profile === 1,
           photoUrl: row.photo_url,
           city: row.city,
           isAdmin: row.is_admin === 1,
@@ -1243,7 +1263,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       user.id,
     ]).map((row) => row.provider_id),
   );
-  if (!hiddenPeople) {
+  if (!proViewer) {
     for (const vouch of all<{ provider_id: string; voucher_id: string; body: string; name: string }>(
       `SELECT v.provider_id, v.voucher_id, v.body, u.name
        FROM vouches v JOIN users u ON u.id = v.voucher_id
@@ -1252,7 +1272,11 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       [providerSource.id],
     )) {
       const list = vouchesByProvider.get(vouch.provider_id) ?? [];
-      list.push({ name: vouch.name, body: vouch.body, mine: vouch.voucher_id === user.id });
+      list.push({
+        name: nameHidden(vouch.voucher_id) ? "A circle member" : vouch.name,
+        body: vouch.body,
+        mine: vouch.voucher_id === user.id,
+      });
       vouchesByProvider.set(vouch.provider_id, list);
     }
   }
@@ -1419,13 +1443,14 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     for (const row of all<{
       id: string;
       post_id: string;
+      author_id: string;
       provider_id: string | null;
       display_name: string | null;
       phone: string | null;
       photo_url: string | null;
       author_name: string;
     }>(
-      `SELECT r.id, r.post_id, r.provider_id, r.display_name, r.phone, u.photo_url, a.name AS author_name
+      `SELECT r.id, r.post_id, r.author_id, r.provider_id, r.display_name, r.phone, u.photo_url, a.name AS author_name
        FROM post_recommendations r
        JOIN users a ON a.id = r.author_id
        LEFT JOIN users u ON u.id = r.provider_id
@@ -1441,7 +1466,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         name: row.display_name || "A pro",
         photoUrl: row.photo_url,
         phone: row.phone,
-        by: row.author_name,
+        by: nameHidden(row.author_id) ? "A circle member" : row.author_name,
       });
       recommendations.set(row.post_id, list);
     }
@@ -1453,7 +1478,9 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     category: row.category,
     categoryName: row.category ? categoryBySlug(row.category)?.name ?? null : null,
     createdAt: row.created_at,
-    author: { id: row.author_id, name: row.name, photoUrl: row.photo_url },
+    author: nameHidden(row.author_id)
+      ? { id: null, name: "A circle member", photoUrl: null }
+      : { id: row.author_id, name: row.name, photoUrl: row.photo_url },
     recommendations: recommendations.get(row.id) ?? [],
   }));
   const invites = canInvite(user, club)
@@ -1540,15 +1567,20 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       joinPolicy: club.join_policy === "approval" ? "approval" : "auto",
       invitePolicy: club.invite_policy === "owners" ? "owners" : "members",
       color: club.color || null,
+      hideMembers,
     },
     viewer: parentViewer ? "parent" : "sitter",
+    myProfileHidden,
+    rosterHidden: hiddenPeople && !proViewer,
     isAdmin: isAdmin(user.id, club.id) && !proViewer,
     memberCount: proViewer ? memberCount : hiddenPeople ? null : members.length,
     customersServedCount,
     invitedBy: proViewer ? (invited?.name ? { name: invited.name } : null) : undefined,
     myVouches: proViewer ? endorsements : undefined,
     myJobs: proViewer ? myJobs : undefined,
-    completed: circleShowcase(club.id, user),
+    completed: circleShowcase(club.id, user).map(({ memberId, ...job }) =>
+      memberId && nameHidden(memberId) ? { ...job, memberFirstName: "A circle member" } : job,
+    ),
     members,
     providers: visibleProviders,
     hidden,
@@ -1587,6 +1619,30 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
   });
 }));
 
+function privacyFlag(value: unknown, label: string) {
+  if (value === true || value === 1 || value === "1" || value === "true") return 1;
+  if (value === false || value === 0 || value === "0" || value === "false") return 0;
+  throw new HttpError(400, label);
+}
+
+app.patch("/api/clubs/:id/privacy", requireAuth, h((req, res) => {
+  const user = me(req);
+  const club = loadClub(req.params.id);
+  if (!isAdmin(user.id, club.id)) throw new HttpError(403, "Only a circle admin can change member list privacy.");
+  const hideMembers = privacyFlag(bodyOf(req).hideMembers, "Choose whether the member list is hidden.");
+  run("UPDATE clubs SET hide_members = ? WHERE id = ?", [hideMembers, club.id]);
+  res.json({ ok: true, hideMembers: hideMembers === 1 });
+}));
+
+app.patch("/api/clubs/:id/my-privacy", requireAuth, h((req, res) => {
+  const user = me(req);
+  const club = loadClub(req.params.id);
+  if (!isMember(user.id, club.id)) throw new HttpError(403, "Only members of this circle can change this setting.");
+  const hideProfile = privacyFlag(bodyOf(req).hideProfile, "Choose whether your profile is hidden.");
+  run("UPDATE club_members SET hide_profile = ? WHERE club_id = ? AND user_id = ?", [hideProfile, club.id, user.id]);
+  res.json({ ok: true, myProfileHidden: hideProfile === 1 });
+}));
+
 function assertMemberNotes(user: UserRow, club: ReturnType<typeof loadClub>) {
   if (isProvider(user.id, club.id)) {
     throw new HttpError(403, "Pros never see members-only notes.");
@@ -1609,6 +1665,15 @@ app.get("/api/clubs/:id/notes", requireAuth, h((req, res) => {
   const user = me(req);
   const club = loadClub(req.params.id);
   assertMemberNotes(user, club);
+  const notesAdmin = user.role === "admin" || isAdmin(user.id, club.id);
+  const notesListHidden = club.hide_members === 1;
+  const notesHiddenProfiles = new Set(
+    all<{ user_id: string }>("SELECT user_id FROM club_members WHERE club_id = ? AND hide_profile = 1", [club.id]).map(
+      (row) => row.user_id,
+    ),
+  );
+  const noteNameHidden = (memberId: string) =>
+    !notesAdmin && memberId !== user.id && (notesListHidden || notesHiddenProfiles.has(memberId));
   const notes = all<{
     id: string;
     body: string;
@@ -1635,7 +1700,9 @@ app.get("/api/clubs/:id/notes", requireAuth, h((req, res) => {
     updatedAt: row.updated_at,
     mine: row.author_id === user.id,
     canDelete: row.author_id === user.id || isAdmin(user.id, club.id),
-    author: { id: row.author_id, name: row.name, photoUrl: row.photo_url },
+    author: noteNameHidden(row.author_id)
+      ? { id: null, name: "A circle member", photoUrl: null }
+      : { id: row.author_id, name: row.name, photoUrl: row.photo_url },
     pro: row.provider_id && row.pro_name ? { id: row.provider_id, name: row.pro_name } : null,
   }));
   res.json({ notes });
@@ -1803,7 +1870,18 @@ function clubJobs(user: UserRow, clubId: string) {
   if (privateClub(club.kind) && user.role !== "admin" && !isAdmin(user.id, club.id)) {
     return jobs.filter((job) => job.parent.id === user.id || job.provider?.id === user.id);
   }
-  return jobs;
+  if (user.role === "admin" || isAdmin(user.id, club.id)) return jobs;
+  const listHidden = club.hide_members === 1;
+  const hiddenProfiles = new Set(
+    all<{ user_id: string }>("SELECT user_id FROM club_members WHERE club_id = ? AND hide_profile = 1", [club.id]).map(
+      (row) => row.user_id,
+    ),
+  );
+  return jobs.map((job) =>
+    job.parent.id !== user.id && (listHidden || hiddenProfiles.has(job.parent.id))
+      ? { ...job, parent: { ...job.parent, id: null, name: "A circle member", photoUrl: null, phone: null } }
+      : job,
+  );
 }
 
 app.get("/api/clubs/:id/board", requireAuth, h((req, res) => {

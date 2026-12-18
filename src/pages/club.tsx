@@ -69,9 +69,12 @@ type ClubPayload = {
     parentClubId?: string | null;
     joinPolicy?: "auto" | "approval";
     invitePolicy?: "members" | "owners";
+    hideMembers?: boolean;
   };
   viewer: "parent" | "sitter";
   isAdmin: boolean;
+  myProfileHidden?: boolean;
+  rosterHidden?: boolean;
   memberCount?: number | null;
   customersServedCount?: number;
   invitedBy?: { name: string } | null;
@@ -87,7 +90,7 @@ type ClubPayload = {
     summary: string | null;
     photos: { id: string; photoUrl: string; caption?: string | null }[];
   }[];
-  members: { id: string; name: string; photoUrl: string | null; city: string | null; isAdmin: boolean; facebookUrl?: string | null; instagramUrl?: string | null; referredBy?: { id: string; name: string | null } | null }[];
+  members: { id: string; name: string; photoUrl: string | null; city: string | null; isAdmin: boolean; facebookUrl?: string | null; instagramUrl?: string | null; referredBy?: { id: string; name: string | null } | null; profileHidden?: boolean }[];
   providers: ProCard[];
   hidden?: { id: string; name: string }[];
   shareTargets?: { id: string; name: string; kind?: string }[];
@@ -98,7 +101,7 @@ type ClubPayload = {
     kind?: "ask" | "note";
     categoryName?: string | null;
     createdAt: string;
-    author: { id: string; name: string; photoUrl: string | null };
+    author: { id: string | null; name: string; photoUrl: string | null };
     recommendations?: { id: string; providerId: string | null; name: string; photoUrl: string | null; phone: string | null; by: string }[];
   }[];
   invites: { token: string; code?: string | null; role: string; url: string; phone?: string | null }[];
@@ -197,7 +200,7 @@ type CircleNote = {
   createdAt: string;
   mine: boolean;
   canDelete: boolean;
-  author: { id: string; name: string; photoUrl: string | null };
+  author: { id: string | null; name: string; photoUrl: string | null };
   pro: { id: string; name: string } | null;
 };
 
@@ -388,8 +391,11 @@ export function ClubHome() {
   const agents = data.club.kind === "agents";
   const privateClub = business || agents;
   const canInvitePro = parent && (!privateClub || data.isAdmin);
-  const showRoster = !privateClub || data.isAdmin;
+  const listHidden = data.club.hideMembers ?? privateClub;
+  const showRoster = !listHidden || data.isAdmin;
+  const rosterHiddenFromMe = parent && listHidden && !data.isAdmin;
   const headingTone = circleTone(data.club.id, data.club.color);
+  const isCircleMember = parent;
 
   async function post(event: FormEvent) {
     event.preventDefault();
@@ -452,6 +458,30 @@ export function ClubHome() {
         <p className="muted">{data.club.description}</p>
       </header>
       {data.isAdmin && <CircleColorForm id={id} color={data.club.color ?? null} onSaved={load} />}
+      {data.isAdmin && (
+        <PrivacyToggle
+          id={id}
+          testId="member-list-privacy"
+          title="Member list privacy"
+          help="Hide who's in this circle from other members. Admins can always see the full list."
+          on={listHidden}
+          path="privacy"
+          field="hideMembers"
+          onSaved={load}
+        />
+      )}
+      {parent && isCircleMember && (
+        <PrivacyToggle
+          id={id}
+          testId="hide-my-profile"
+          title="Hide my profile in this circle"
+          help="Other members won't see your name on the member list or vouches. Admins can still see you."
+          on={Boolean(data.myProfileHidden)}
+          path="my-privacy"
+          field="hideProfile"
+          onSaved={load}
+        />
+      )}
       {created && <p className="success" data-testid="circle-created">Circle created. Invite the people you know, and the pros they should meet.</p>}
       {parent && !privateClub ? (
         <div className="action-grid">
@@ -459,8 +489,11 @@ export function ClubHome() {
           <Link to={`/clubs/${id}/schedule`}>Circle schedule</Link>
           <button type="button" onClick={() => document.getElementById("post-body")?.focus()}>Ask my circle</button>
           <Link to={`/clubs/${id}/invite`}>Share your circle</Link>
-          <button type="button" onClick={() => setInviteOpen(true)}>Invite a pro</button>
-          <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
+          {showRoster ? (
+            <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
+          ) : (
+            <button type="button" data-testid="members-button" onClick={jumpToMembers}>Private member list</button>
+          )}
         </div>
       ) : parent && privateClub ? (
         <div className="action-grid">
@@ -686,15 +719,26 @@ export function ClubHome() {
           onAdded={load}
         />
       )}
-      {showRoster && user.role !== "sitter" ? (
+      {rosterHiddenFromMe ? (
+      <section id="circle-members" className="stack circle-members" data-testid="circle-members-private">
+        <h2>People in this circle</h2>
+        <p className="notice">Private member list. The circle admin has hidden who is in this circle.</p>
+      </section>
+      ) : showRoster && user.role !== "sitter" ? (
       <section id="circle-members" className="stack circle-members" data-testid="circle-members">
         <h2>{agents ? "Agent partners" : business ? "Customers" : "People in this circle"}</h2>
+        {data.isAdmin && listHidden && (
+          <p className="notice" data-testid="member-list-hidden-note">Member list hidden from members. Only admins can see this list.</p>
+        )}
         {data.members.map((member) => (
           <div key={member.id} className="spread">
             <div className="row">
               <Avatar name={member.name} src={member.photoUrl} size={36} />
               <span>
-                {member.name}{member.isAdmin ? " · admin" : ""}
+                {member.name}{member.isAdmin ? " · admin" : ""}{" "}
+                {member.profileHidden && (
+                  <span className="pill pill-neutral" style={{ marginLeft: 6 }} data-testid="profile-hidden-badge">{data.isAdmin && member.id !== user.id ? "Profile hidden" : "Hidden"}</span>
+                )}
                 <SocialLinks facebookUrl={member.facebookUrl} instagramUrl={member.instagramUrl} />
               </span>
             </div>
@@ -1122,6 +1166,60 @@ export function InviteManage() {
           </div>
         ))}
       </section>
+      <ErrorNote error={error} />
+    </div>
+  );
+}
+
+function PrivacyToggle({ id, testId, title, help, on, path, field, onSaved }: {
+  id: string;
+  testId: string;
+  title: string;
+  help: string;
+  on: boolean;
+  path: "privacy" | "my-privacy";
+  field: "hideMembers" | "hideProfile";
+  onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function toggle() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/clubs/" + id + "/" + path, { method: "PATCH", body: { [field]: !on } });
+      onSaved();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="card stack" style={{ padding: 16 }} data-testid={testId}>
+      <div className="spread" style={{ gap: 12, alignItems: "center" }}>
+        <label htmlFor={testId + "-switch"} style={{ flex: 1, minWidth: 0 }}>
+          <strong>{title}</strong>
+          <span className="muted small" style={{ display: "block" }}>{help}</span>
+        </label>
+        <span className="row" style={{ gap: 8, flex: "none" }}>
+          <span className="small" data-testid={testId + "-state"} style={{ fontWeight: 750, minWidth: 26, textAlign: "right" }}>{on ? "ON" : "OFF"}</span>
+          <span className="switch">
+            <input
+              id={testId + "-switch"}
+              data-testid={testId + "-switch"}
+              type="checkbox"
+              role="switch"
+              aria-checked={on}
+              aria-label={title}
+              checked={on}
+              disabled={busy}
+              onChange={toggle}
+            />
+            <span />
+          </span>
+        </span>
+      </div>
       <ErrorNote error={error} />
     </div>
   );

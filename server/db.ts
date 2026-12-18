@@ -344,6 +344,12 @@ export function migrate() {
   ensureColumn("invites", "invited_phone", "TEXT");
   ensureColumn("club_members", "referrer_id", "TEXT");
   ensureColumn("club_providers", "shared_from_club_id", "TEXT");
+  // Circle privacy: member list hidden from non-admin members. Business/agent circles start hidden.
+  if (ensureColumn("clubs", "hide_members", "INTEGER NOT NULL DEFAULT 0")) {
+    db.exec("UPDATE clubs SET hide_members = CASE WHEN kind IN ('business', 'agents') THEN 1 ELSE 0 END");
+  }
+  // Per-member: hide my profile in this circle.
+  ensureColumn("club_members", "hide_profile", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("service_categories", "fee_percent", "INTEGER NOT NULL DEFAULT 10");
   ensureColumn("service_categories", "fee_custom", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("service_categories", "client_noun", "TEXT NOT NULL DEFAULT 'Client'");
@@ -587,5 +593,7 @@ function ensureColumn(table: string, column: string, ddl: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!cols.some((col) => col.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+    return true;
   }
+  return false;
 }
