@@ -14,6 +14,7 @@ import { SharePage, StartPage } from "./pages/public";
 import { BookPage } from "./pages/book";
 import { HelpPage, Walkthrough } from "./pages/tour";
 import { ServiceAreaPage } from "./pages/area";
+import { ResetDemoButton } from "./pro-demo";
 import { BrandLockup, NavIcon, Splash, type NavIconName } from "./ui";
 
 function ScrollTop() {
@@ -42,7 +43,7 @@ function MemberOnlySearch() {
 }
 
 function Protected() {
-  const { user, booting } = useAuth();
+  const { user, booting, config } = useAuth();
   if (booting) return <Splash />;
   if (!user) return <Navigate to="/" replace />;
   const items: [string, string, NavIconName][] =
@@ -84,6 +85,12 @@ function Protected() {
           <BrandLockup size={28} />
         </header>
         <main className="content">
+          {config?.demoMode && (
+            <div className="demo-banner" data-testid="demo-banner">
+              <span>Demo mode</span>
+              {config.demoResetOpen ? <ResetDemoButton /> : <span className="muted">Reset from the staging workflow</span>}
+            </div>
+          )}
           {user.accountStatus === "pending_parent_consent" && user.consentUrl && (
             <div className="banner" data-testid="consent-banner">
               <p>A parent or guardian still needs to approve your account. Share this link:</p>

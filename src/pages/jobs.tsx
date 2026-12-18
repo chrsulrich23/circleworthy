@@ -10,6 +10,7 @@ import { categoryBySlug } from "../../shared/catalog";
 import { isCareCategory } from "../../shared/care";
 import { PhotoGrid } from "../gallery";
 import { resizePhoto } from "../photo";
+import { RouteStatus, StillVouchCard } from "../pro-demo";
 import { Avatar, ErrorNote, Splash, StarPicker, Stars, StatusPill, messageOf, useTitle } from "../ui";
 
 const steps = ["requested", "confirmed", "in_progress", "completed", "paid", "reviewed"];
@@ -260,13 +261,21 @@ export function JobSheet() {
         )}
         {!booking.kids && <p className="muted">{booking.kidsCount} children. Details unlock for the assigned sitter.</p>}
       </section>
+      <RouteStatus
+        booking={booking}
+        canSend={Boolean(sitter)}
+        busy={busy}
+        onEta={(minutes) => act(`/api/bookings/${booking.id}/en-route`, { etaMinutes: minutes })}
+      />
       <div className="stack">
-        {booking.canAccept && <button className="btn btn-primary btn-block" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/accept`)}>Accept</button>}
+        {(booking.canAccept || booking.canRespond) && (
+          <button className="btn btn-primary btn-block" data-testid="accept-job" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/accept`)}>Accept</button>
+        )}
         {booking.status === "requested" && booking.kind === "direct_request" && sitter && (
-          <button className="btn btn-ghost btn-block" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/decline`)}>Decline</button>
+          <button className="btn btn-ghost btn-block" data-testid="decline-job" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/decline`)}>Decline</button>
         )}
         {booking.status === "confirmed" && (parent || sitter) && (
-          <button className="btn btn-primary btn-block" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/start`)}>Start</button>
+          <button className="btn btn-primary btn-block" data-testid="start-job" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/start`)}>Start</button>
         )}
         {booking.status === "in_progress" && (parent || sitter) && (
           <p className="muted small">Add what was done below, then finish the job.</p>
@@ -338,6 +347,15 @@ export function JobSheet() {
           <label className="field"><span>Tip amount</span><input inputMode="decimal" value={tip} onChange={(event) => setTip(event.target.value)} /></label>
           <button className="btn btn-ghost" disabled={busy}>Send tip</button>
         </form>
+      )}
+      {parent && booking.provider && (
+        <StillVouchCard
+          providerId={booking.provider.id}
+          providerName={booking.provider.name}
+          state={booking.stillVouch}
+          bookingId={booking.id}
+          onDone={load}
+        />
       )}
       {(parent || sitter) && booking.provider && (
         <form className="card stack" style={{ padding: 16 }} onSubmit={async (event) => {

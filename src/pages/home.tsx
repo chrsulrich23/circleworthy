@@ -7,11 +7,12 @@ import type { Booking, User } from "../types";
 import { formatDate, formatTime, isoOffset, statusLabel } from "../format";
 import { isCareCategory } from "../../shared/care";
 import { chargeLabel } from "../../shared/price";
-import { Avatar, PrivacyPromise, StatusPill, messageOf, useTitle } from "../ui";
+import { Avatar, ErrorNote, PrivacyPromise, StatusPill, messageOf, useTitle } from "../ui";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
-import type { ClubSummary } from "../types";
+import { MorningCard, RouteStatus } from "../pro-demo";
+import type { ClubSummary, MorningSummary } from "../types";
 
 type HomeData = {
   clubs: ClubSummary[];
@@ -21,6 +22,7 @@ type HomeData = {
   activity: { id: string; message: string; href: string | null; createdAt: string }[];
   feed?: { id: string; kind: "post" | "share"; body: string; author: string; photoUrl?: string | null; circle: string; createdAt: string }[];
   reach?: { circles: number; sharedIn: number } | null;
+  morning?: MorningSummary | null;
 };
 
 function attention(booking: Booking, user: User) {
@@ -41,17 +43,38 @@ export function Home() {
   const [nudgeDismissed, setNudgeDismissed] = useState(() => {
     try { return sessionStorage.getItem("cw.nudge.dismissed") === "1"; } catch { return false; }
   });
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  function reload() {
+    return api<HomeData>("/api/home").then(setData);
+  }
   useEffect(() => {
-    api<HomeData>("/api/home").then(setData).catch(() => setData(null));
+    reload().catch(() => setData(null));
   }, []);
+  async function respond(id: string, action: "accept" | "decline" | "en-route", body?: unknown) {
+    setPendingId(id);
+    setActionError(null);
+    try {
+      await api(`/api/bookings/${id}/${action}`, body === undefined ? { method: "POST" } : { body });
+      await reload();
+    } catch (err) {
+      setActionError(messageOf(err));
+    } finally {
+      setPendingId(null);
+    }
+  }
   if (!user) return null;
   const bookings = data?.bookings ?? [];
   const needs = bookings.filter((booking) => attention(booking, user));
   const upcoming = bookings.filter((booking) => ["confirmed", "in_progress", "requested"].includes(booking.status));
   const today = isoOffset(0);
   const provider = user.role === "sitter";
-  const requests = bookings.filter((booking) => booking.canAccept || (booking.status === "requested" && booking.kind === "direct_request" && booking.provider?.id === user.id));
-  const todayJobs = bookings.filter((booking) => booking.date === today && ["requested", "confirmed", "in_progress"].includes(booking.status) && !requests.some((item) => item.id === booking.id));
+  const directRequests = bookings.filter((booking) => booking.canRespond || (booking.status === "requested" && booking.kind === "direct_request" && booking.provider?.id === user.id));
+  const openJobs = (data?.offerings ?? []).filter((booking) => !directRequests.some((item) => item.id === booking.id));
+  const confirmedJobs = bookings.filter((booking) => booking.status === "confirmed" && booking.provider?.id === user.id);
+  const liveJobs = bookings.filter((booking) => booking.status === "in_progress" && booking.provider?.id === user.id);
+  const queued = new Set([...directRequests, ...openJobs, ...confirmedJobs, ...liveJobs].map((booking) => booking.id));
+  const todayJobs = bookings.filter((booking) => booking.date === today && ["requested", "confirmed", "in_progress"].includes(booking.status) && !queued.has(booking.id));
   const missingProfile =
     user.role === "parent" && (!user.phone || !user.address || children.length === 0);
   const missingSitter =
@@ -99,6 +122,7 @@ export function Home() {
           <button type="button" className="nudge-dismiss" aria-label="Dismiss profile reminder" onClick={dismissNudge}>×</button>
         </div>
       )}
+      {provider && data?.morning && <MorningCard morning={data.morning} />}
       <div className="home-grid">
       <div className="home-main stack-lg">
       {data && (
@@ -133,19 +157,50 @@ export function Home() {
       {provider ? (
         <section className="stack">
           <h2>Do this next</h2>
-          {requests.map((booking) => (
-            <Link key={booking.id} className="card-link" to={`/bookings/${booking.id}`}>
-              <span>
-                <strong>New request · {booking.parent.name}</strong>
-                <span className="muted small">{formatDate(booking.date)} · {formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
-              </span>
-            </Link>
+          <ErrorNote error={actionError} />
+          {directRequests.map((booking) => (
+            <article key={booking.id} className="card next-job" data-testid="direct-request">
+              <Link className="card-link" to={`/bookings/${booking.id}`}>
+                <span>
+                  <strong>New request · {booking.parent.name}</strong>
+                  <span className="muted small">{formatDate(booking.date)} · {formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
+                </span>
+              </Link>
+              <div className="request-actions">
+                <button className="btn btn-primary" type="button" data-testid="accept-request" disabled={pendingId === booking.id} onClick={() => respond(booking.id, "accept")}>Accept</button>
+                <button className="btn btn-ghost" type="button" data-testid="decline-request" disabled={pendingId === booking.id} onClick={() => respond(booking.id, "decline")}>Decline</button>
+              </div>
+            </article>
           ))}
-          {(data?.offerings ?? []).map((booking) => (
+          {openJobs.map((booking) => (
             <Link key={booking.id} className="card-link" to={`/bookings/${booking.id}`}>
               <span>
                 <strong>{isCareCategory(booking.category) ? "Open job" : "Send a quote"} · {booking.parent.name}</strong>
                 <span className="muted small">{formatDate(booking.date)} · {chargeLabel(booking)}</span>
+              </span>
+            </Link>
+          ))}
+          {confirmedJobs.map((booking) => (
+            <article key={booking.id} className="card next-job" data-testid="confirmed-job">
+              <Link className="card-link" to={`/bookings/${booking.id}`}>
+                <span>
+                  <strong>{booking.date === today ? "Today" : formatDate(booking.date)} · {booking.parent.name}</strong>
+                  <span className="muted small">{formatTime(booking.startTime)}–{formatTime(booking.endTime)} · {statusLabel(booking.status)}</span>
+                </span>
+              </Link>
+              <RouteStatus
+                booking={booking}
+                canSend
+                busy={pendingId === booking.id}
+                onEta={(minutes) => respond(booking.id, "en-route", { etaMinutes: minutes })}
+              />
+            </article>
+          ))}
+          {liveJobs.map((booking) => (
+            <Link key={booking.id} className="card-link" to={`/bookings/${booking.id}`}>
+              <span>
+                <strong>Happening now · {booking.parent.name}</strong>
+                <span className="muted small">{formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
               </span>
             </Link>
           ))}
@@ -157,7 +212,7 @@ export function Home() {
               </span>
             </Link>
           ))}
-          {requests.length === 0 && (data?.offerings.length ?? 0) === 0 && todayJobs.length === 0 && (
+          {directRequests.length === 0 && openJobs.length === 0 && confirmedJobs.length === 0 && liveJobs.length === 0 && todayJobs.length === 0 && (
             <p className="muted">Nothing needs you right now.</p>
           )}
         </section>
@@ -201,6 +256,9 @@ export function Home() {
                   <span>
                     <strong>{formatDate(booking.date)} · {booking.provider?.name || "Open job"}</strong>
                     <span className="muted small">{statusLabel(booking.status)} · {formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
+                    {booking.status === "confirmed" && booking.enRouteEtaMinutes ? (
+                      <span className="eta-pill" data-testid="en-route-pill">On the way · ~{booking.enRouteEtaMinutes} min ETA</span>
+                    ) : null}
                   </span>
                   <StatusPill status={booking.status} />
                 </Link>

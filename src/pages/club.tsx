@@ -15,7 +15,8 @@ import { SpecialtyPicker, SpecialtyTags } from "../specialties";
 import { hoursBetween } from "../../shared/time";
 import { circleGroups, circleIsSocial } from "../../shared/groups";
 import { ratingTier, type ProScore } from "../../shared/score";
-import type { Booking, Child, ServiceCategory } from "../types";
+import type { Booking, Child, ServiceCategory, StillVouch } from "../types";
+import { StillVouchCard } from "../pro-demo";
 import { FieldInputs, detailPayload } from "../fields";
 import { CheckInButton } from "../checkin";
 import { InviteBrand, InviteLink, liveLinkUrl } from "../invite-link";
@@ -40,6 +41,7 @@ type ProCard = {
   areaLine?: string | null;
   sharedFrom?: string | null;
   vouches?: { name: string; body: string; mine?: boolean }[];
+  stillVouch?: StillVouch | null;
   flaggedByMe?: boolean;
   flags?: { name: string; note: string }[];
   actions?: { remove: boolean; unvouch: boolean; hide: boolean; flag: boolean };
@@ -626,6 +628,14 @@ export function ClubHome() {
               </span>
             </Link>
             <SocialLinks facebookUrl={sitter.facebookUrl} instagramUrl={sitter.instagramUrl} />
+            {parent && (
+              <StillVouchCard
+                providerId={sitter.id}
+                providerName={sitter.name}
+                state={sitter.stillVouch}
+                onDone={load}
+              />
+            )}
             {parent && sitter.id !== user.id && (
               <CheckInButton
                 providerId={sitter.id}

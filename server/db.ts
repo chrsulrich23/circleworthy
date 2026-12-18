@@ -370,6 +370,8 @@ export function migrate() {
   ensureColumn("bookings", "completion_summary", "TEXT");
   ensureColumn("bookings", "completion_photo", "TEXT");
   ensureColumn("bookings", "shared_to_circle", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("bookings", "en_route_eta_minutes", "INTEGER");
+  ensureColumn("bookings", "en_route_at", "TEXT");
   ensureColumn("children", "gender", "TEXT");
   db.exec(`
     CREATE TABLE IF NOT EXISTS provider_services (
@@ -576,6 +578,21 @@ export function migrate() {
     CREATE INDEX IF NOT EXISTS idx_quote_client ON quote_requests(client_id);
     CREATE INDEX IF NOT EXISTS idx_quote_provider ON quote_request_recipients(provider_id);
     CREATE INDEX IF NOT EXISTS idx_recommendations_post ON post_recommendations(post_id);
+    CREATE TABLE IF NOT EXISTS still_vouches (
+      id TEXT PRIMARY KEY,
+      homeowner_id TEXT NOT NULL,
+      provider_id TEXT NOT NULL,
+      booking_id TEXT,
+      decision TEXT NOT NULL,
+      verified_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (homeowner_id, provider_id),
+      FOREIGN KEY (homeowner_id) REFERENCES users(id),
+      FOREIGN KEY (provider_id) REFERENCES users(id),
+      FOREIGN KEY (booking_id) REFERENCES bookings(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_still_vouches_provider ON still_vouches(provider_id, updated_at);
     CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id);
     CREATE INDEX IF NOT EXISTS idx_events_booking ON payment_events(booking_id);
     CREATE TABLE IF NOT EXISTS circle_reads (
@@ -587,6 +604,28 @@ export function migrate() {
       FOREIGN KEY (club_id) REFERENCES clubs(id)
     );
   `);
+  ensureColumn("vouches", "verified_at", "TEXT");
+}
+
+/** Deletes every application row so seed() can rebuild the known demo. Schema stays. */
+export function clearAllTables() {
+  const tables = all<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+  );
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.exec("BEGIN");
+  try {
+    for (const table of tables) {
+      const name = table.name.replaceAll('"', '""');
+      db.exec(`DELETE FROM "${name}"`);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON");
+  }
 }
 
 function ensureColumn(table: string, column: string, ddl: string) {

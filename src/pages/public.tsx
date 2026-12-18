@@ -9,6 +9,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import type { Role } from "../types";
 import { SpecialtyPicker } from "../specialties";
+import { ResetDemoButton } from "../pro-demo";
 import { Avatar, BrandLockup, ErrorNote, Splash, messageOf, useTitle , PrivacyPromise } from "../ui";
 
 export function Welcome() {
@@ -185,6 +186,7 @@ export function Welcome() {
               ))}
             </div>
             <p className="small muted">Demo password for every profile: {demoPassword}</p>
+            {config?.demoResetOpen && <ResetDemoButton />}
             {!config.googleConfigured && (
               <button className="btn btn-ghost btn-block" type="button" onClick={google} disabled={busy}>
                 Continue with Google (demo)

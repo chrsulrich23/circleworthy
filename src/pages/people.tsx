@@ -8,7 +8,8 @@ import { anchorCents, ballparkNote, type PricingMode } from "../../shared/price"
 import { PriceTag } from "../price";
 import { isCareCategory } from "../../shared/care";
 import { byName, categoryBySlug, profileFields } from "../../shared/catalog";
-import type { Child, ClubSummary, User } from "../types";
+import type { Child, ClubSummary, StillVouch, User } from "../types";
+import { ResetDemoButton, StillVouchCard } from "../pro-demo";
 import { DeleteAccount, ProviderDesk } from "./more";
 import { ServiceAreaForm } from "./area";
 import { ratingTier } from "../../shared/score";
@@ -28,6 +29,7 @@ type SitterCard = User & {
   clubs: { id: string; name: string; kind?: string; category?: string; sharedFrom?: string | null }[];
   otherCircleCount?: number;
   vouchedBy?: string | null;
+  stillVouch?: StillVouch | null;
   trust?: { friends: string[]; vouches: number };
   coverage?: "in" | "out" | "unknown";
   specialties?: string[];
@@ -183,6 +185,14 @@ export function SearchPage() {
             </span>
             </Link>
             <SocialLinks facebookUrl={sitter.facebookUrl} instagramUrl={sitter.instagramUrl} />
+            {user?.role === "parent" && (
+              <StillVouchCard
+                providerId={sitter.id}
+                providerName={sitter.name}
+                state={sitter.stillVouch}
+                onDone={() => setRefresh((count) => count + 1)}
+              />
+            )}
             {user?.role === "parent" && sitter.clubs.length > 0 && (
               <CheckInButton
                 providerId={sitter.id}
@@ -211,6 +221,7 @@ type SitterPayload = {
   otherCircleCount?: number;
   viewerClubs: { id: string; name: string; category?: string; kind?: string; isAdmin?: boolean; added: boolean }[];
   trust?: { friendsUsed: { id: string; name: string }[]; vouches: { id: string; body: string; name: string; club: string }[] };
+  stillVouch?: StillVouch | null;
   services?: { category: string; name: string; rateCents: number | null; rateLabel?: string; subServices?: string[]; profile?: Record<string, string | number | boolean> }[];
 };
 
@@ -315,6 +326,14 @@ export function SitterPage() {
           <ScoreLine score={sitter} />
         </div>
       </div>
+      {user.role === "parent" && (
+        <StillVouchCard
+          providerId={sitter.id}
+          providerName={sitter.name}
+          state={data.stillVouch}
+          onDone={load}
+        />
+      )}
       {user.role === "parent" && (data.checkInClubs?.length ?? 0) > 0 && (
         <CheckInButton
           providerId={sitter.id}
@@ -976,6 +995,7 @@ export function ProfilePage() {
               </button>
             ))}
           </section>
+          {config?.demoResetOpen && <ResetDemoButton />}
         </details>
       )}
       {user.role === "admin" && <Link className="btn btn-primary btn-block" to="/admin">Open admin</Link>}
