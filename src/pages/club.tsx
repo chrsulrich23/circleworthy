@@ -483,9 +483,9 @@ export function ClubHome() {
           <p className="muted small" style={{ margin: "6px 0 12px" }}>Only the people in {data.club.name} can see this. Ask for a pro the way you would in the group chat.</p>
           <form className="stack" onSubmit={post} data-testid="ask-circle">
             <label className="field">
-              <span>Kind of pro</span>
+              <span>What service do you need?</span>
               <select value={askService} onChange={(event) => setAskService(event.target.value)} data-testid="ask-category">
-                <option value="">Any</option>
+                <option value="">Pick a service (optional)</option>
                 {byName(catalog).map((item) => (
                   <option key={item.slug} value={item.slug}>{item.name}</option>
                 ))}

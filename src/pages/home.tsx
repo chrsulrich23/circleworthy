@@ -273,9 +273,9 @@ function CircleFeed({
           }}
         >
           <label className="field">
-            <span>Kind of pro</span>
+            <span>What service do you need?</span>
             <select value={service} onChange={(event) => setService(event.target.value)} data-testid="ask-category">
-              <option value="">Any</option>
+              <option value="">Pick a service (optional)</option>
               {byName(catalog).map((item) => (
                 <option key={item.slug} value={item.name}>{item.name}</option>
               ))}
