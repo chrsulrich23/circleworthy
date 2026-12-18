@@ -1538,7 +1538,7 @@ export function circleShowcase(clubId: string, viewer: UserRow): CircleShowcase[
 
 export function sampleInvite(clubName: string, inviter: string, url: string, invitedName?: string | null) {
   const hello = invitedName ? `${invitedName},` : "Hi,";
-  return `${hello}\n\n${inviter} invited you into ${clubName} on ${brand.name}. A circle is a private group of people you already know — neighbors, school parents, friends, family — passing along the pros they trust. You can be in as many as you have in real life.\n\n${brand.tagline}\n\n${url}`;
+  return `${hello}\n\n${inviter} invited you into ${clubName} on ${brand.name}. A circle is a private group of people you already know — neighbors, school parents, friends, family — passing along the pros they trust. You can be in as many circles, as you have in real life.\n\n${brand.tagline}\n\n${url}`;
 }
 
 export function providerNetwork(providerId: string) {

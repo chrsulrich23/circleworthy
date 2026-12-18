@@ -699,7 +699,7 @@ export function StartPage() {
     <div className="stack-lg">
       <header className="page-head">
         <h1>{member ? "Join a circle, or start one" : "Join a circle"}</h1>
-        <p className="muted">A circle is your people — neighbors, school, church, friends, or family — passing along the helpers they trust. You can be in as many as you have in real life.</p>
+        <p className="muted">A circle is your people — neighbors, school, church, friends, or family — passing along the helpers they trust. You can be in as many circles, as you have in real life.</p>
       </header>
       <form className="stack" onSubmit={submit}>
         <label className="field"><span>Invite code</span><input value={code} onChange={(event) => setCode(event.target.value)} placeholder="NOBLE" required /></label>
