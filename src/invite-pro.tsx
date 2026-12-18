@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { byName, categoryBySlug } from "../shared/catalog";
 import { api } from "./api";
-import { InviteLink } from "./invite-link";
+import { InviteBrand, InviteLink } from "./invite-link";
 import { messageOf } from "./ui";
 
 export type Importable = {
@@ -211,7 +211,12 @@ export function InvitePro({
           <div className="card stack" data-testid="pro-invite-link" style={{ padding: 16 }}>
             <p style={{ margin: 0 }}>Pro invite link for {clubName}. Send it the way you'd text a friend.</p>
             <InviteLink url={link} message={sample} urlTestId="pro-invite-url" initialPhone={phone} />
-            {sample && <pre className="invite-sample">{sample}</pre>}
+            {sample && (
+              <div className="invite-preview" data-testid="invite-preview">
+                <InviteBrand />
+                <pre className="invite-sample">{sample}</pre>
+              </div>
+            )}
           </div>
         )}
         {error && <p className="error" role="alert">{error}</p>}

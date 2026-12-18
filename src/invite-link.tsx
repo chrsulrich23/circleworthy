@@ -2,6 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { brand } from "../shared/brand";
 import { cleanSmsPhone, inviteQrSvg, inviteShareBody, inviteSmsHref } from "../shared/qr";
 
+/** Compact branded header: the existing CircleWorthy app icon plus the wordmark. */
+export function InviteBrand({ label }: { label?: string }) {
+  return (
+    <div className="invite-brand" data-testid="invite-brand">
+      <img className="invite-brand-logo" src="/icon-192.png" alt={`${brand.name} logo`} width={32} height={32} />
+      <span className="invite-brand-name">{brand.name}</span>
+      {label && <span className="invite-brand-label">{label}</span>}
+    </div>
+  );
+}
+
 /**
  * Make sure a link shown, copied, texted, shared, or encoded in the QR code always
  * points at the site the person is actually using. Relative paths get the current
@@ -79,6 +90,7 @@ export function InviteLink({
 
   return (
     <div className="invite-qr" data-testid="invite-qr" ref={frame}>
+      <InviteBrand />
       <p className="invite-qr-label">Show in person — have them scan with their camera</p>
       <div className="invite-qr-frame" data-testid="invite-qr-frame" dangerouslySetInnerHTML={{ __html: svg }} />
       <label className="field">

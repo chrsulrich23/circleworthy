@@ -18,7 +18,7 @@ import { ratingTier, type ProScore } from "../../shared/score";
 import type { Booking, Child, ServiceCategory } from "../types";
 import { FieldInputs, detailPayload } from "../fields";
 import { CheckInButton } from "../checkin";
-import { InviteLink, liveLinkUrl } from "../invite-link";
+import { InviteBrand, InviteLink, liveLinkUrl } from "../invite-link";
 import { InvitePro } from "../invite-pro";
 import { ShareToCircles } from "../share";
 import { QuoteRequest } from "../quote";
@@ -1154,7 +1154,12 @@ export function InviteManage() {
       {link && (
         <div className="card stack" data-testid="circle-invite-link" style={{ padding: 16 }}>
           <InviteLink url={link} message={sample} initialPhone={phone} />
-          {sample && <pre className="invite-sample">{sample}</pre>}
+          {sample && (
+            <div className="invite-preview" data-testid="invite-preview">
+              <InviteBrand />
+              <pre className="invite-sample">{sample}</pre>
+            </div>
+          )}
         </div>
       )}
       <section className="stack">

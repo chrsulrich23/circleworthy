@@ -1,7 +1,7 @@
 import { brand } from "../shared/brand.ts";
 import { run, uid, now } from "./db.ts";
 
-export type Mail = { to: string; subject: string; text: string };
+export type Mail = { to: string; subject: string; text: string; html?: string };
 
 /**
  * Pluggable mailer. With no provider configured, messages are printed and stored
@@ -20,7 +20,7 @@ export async function sendMail(mail: Mail) {
           Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text }),
+        body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) }),
       });
       if (!response.ok) {
         provider = "console";
@@ -35,7 +35,7 @@ export async function sendMail(mail: Mail) {
         secure: process.env.SMTP_SECURE === "true",
         auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || "" } : undefined,
       });
-      await transport.sendMail({ from, to: mail.to, subject: mail.subject, text: mail.text });
+      await transport.sendMail({ from, to: mail.to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) });
     }
   } catch (error) {
     provider = "console";

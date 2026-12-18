@@ -1920,6 +1920,38 @@ app.post("/api/clubs/:id/jobs", requireAuth, h((req, res) => {
   res.status(201).json({ booking: presentBooking(user, id) });
 }));
 
+function inviteEmailHtml(sampleMessage: string, url: string, clubName: string) {
+  const origin = publicOrigin();
+  const paragraphs = sampleMessage
+    .split(/\n{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const safe = escapeHtml(part).replace(/\n/g, "<br />");
+      if (part === url) return "";
+      return `<p style="margin:0 0 14px;font-size:16px;line-height:1.55;color:#15343D;">${safe}</p>`;
+    })
+    .join("");
+  const safeUrl = escapeHtml(url);
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#F7F9F9;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F9F9;padding:24px 12px;"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border-radius:18px;border:1px solid #E2E8EA;">
+<tr><td align="center" style="padding:28px 24px 8px;">
+<img src="${escapeHtml(origin)}/icon-192.png" width="72" height="72" alt="${escapeHtml(brand.name)}" style="display:block;width:72px;height:72px;border-radius:18px;border:0;" />
+<div style="margin-top:10px;font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:700;color:#15343D;">${escapeHtml(brand.name)}</div>
+</td></tr>
+<tr><td style="padding:16px 28px 4px;font-family:Arial,Helvetica,sans-serif;">${paragraphs}</td></tr>
+<tr><td align="center" style="padding:8px 28px 8px;">
+<a href="${safeUrl}" style="display:inline-block;background:#15343D;color:#FFFFFF;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;padding:13px 26px;border-radius:999px;">Join ${escapeHtml(clubName)}</a>
+</td></tr>
+<tr><td align="center" style="padding:6px 28px 28px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#5B6B70;word-break:break-all;">
+Or open this link: <a href="${safeUrl}" style="color:#15343D;">${safeUrl}</a>
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+}
+
 function proInviteMessage(clubName: string, inviter: string, url: string, invitedName: string | null, serviceName: string | null, note: string | null) {
   const hello = invitedName ? `${invitedName},` : "Hi,";
   const trade = serviceName ? ` for ${serviceName}` : "";
@@ -1971,6 +2003,7 @@ async function createInvite(input: {
       to: input.email,
       subject: `You're invited to ${input.club.name}`,
       text: sampleMessage,
+      html: inviteEmailHtml(sampleMessage, url, input.club.name),
     });
   }
   return {
