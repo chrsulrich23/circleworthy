@@ -485,10 +485,10 @@ export function ClubHome() {
       {created && <p className="success" data-testid="circle-created">Circle created. Invite the people you know, and the pros they should meet.</p>}
       {parent && !privateClub ? (
         <div className="action-grid">
+          <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>
           <Link to="/book">Book someone</Link>
           <Link to={`/clubs/${id}/schedule`}>Circle schedule</Link>
           <button type="button" onClick={() => document.getElementById("post-body")?.focus()}>Ask my circle</button>
-          <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>
           {showRoster ? (
             <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
           ) : (
@@ -497,8 +497,8 @@ export function ClubHome() {
         </div>
       ) : parent && privateClub ? (
         <div className="action-grid">
-          <Link to="/book">Book a pro</Link>
           {data.isAdmin && <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>}
+          <Link to="/book">Book a pro</Link>
           {canInvitePro && <button type="button" onClick={() => setInviteOpen(true)}>Invite a pro</button>}
           {showRoster && (
             <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
