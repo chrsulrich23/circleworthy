@@ -32,22 +32,11 @@ type Provider = {
   coverage?: "in" | "out" | "unknown";
 } & Partial<ProScore>;
 
-const cardKey = "reliakin.card";
-
-function savedCard() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(cardKey) || "null") as { number?: string; exp?: string; cvc?: string } | null;
-    return parsed ?? {};
-  } catch {
-    return {};
-  }
-}
-
 export function BookPage() {
   useTitle("Book");
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const { user, children } = useAuth();
+  const { children } = useAuth();
   const [step, setStep] = useState(0);
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [category, setCategory] = useState(params.get("category") || "");
@@ -61,10 +50,6 @@ export function BookPage() {
   const [notes, setNotes] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [clubId, setClubId] = useState("");
-  const remembered = savedCard();
-  const [card, setCard] = useState(remembered.number ?? "");
-  const [exp, setExp] = useState(remembered.exp ?? "");
-  const [cvc, setCvc] = useState(remembered.cvc ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -132,12 +117,8 @@ export function BookPage() {
           instructions: notes,
           details: detailPayload(jobFields, details),
           specialties,
-          cardNumber: card,
-          exp,
-          cvc,
         },
       });
-      localStorage.setItem(cardKey, JSON.stringify({ number: card, exp, cvc }));
       navigate(`/bookings/${data.booking.id}`, { replace: true });
     } catch (err) {
       setError(messageOf(err));
@@ -216,7 +197,7 @@ export function BookPage() {
           <p><strong>{provider.name}</strong> · {service?.name} · {mode === "estimate" ? "Estimate needed" : priceHeadline(provider, service?.rateLabel)}</p>
           {mode === "hourly" && hold >= 100 && <p className="small muted">{money(hold)} for {hours} hours</p>}
           {mode === "per_job" && <p className="small muted">One price for the job. The time window does not change it.</p>}
-          {mode === "estimate" && <p className="notice" data-testid="estimate-nudge">{provider.estimateNote || "Request a quote if you want a number first."} This request does not place a card hold.</p>}
+          {mode === "estimate" && <p className="notice" data-testid="estimate-nudge">{provider.estimateNote || "Request a quote if you want a number first."}</p>}
           {matchingClubs.length > 1 && (
             <label className="field">
               <span>Circle</span>
@@ -246,21 +227,9 @@ export function BookPage() {
           <FieldInputs fields={jobFields} values={details} onChange={(key, value) => setDetails((current) => ({ ...current, [key]: value }))} />
           <SpecialtyPicker label="What's needed" presets={service?.subServices ?? []} selected={specialties} onChange={setSpecialties} />
           <label className="field"><span>Notes</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Gate code, allergies, what done looks like" /></label>
-          {mode !== "estimate" && (
-            <>
-              <label className="field">
-                <span>Card{user?.cardLast4 ? ` · ending ${user.cardLast4}` : ""}</span>
-                <input value={card} onChange={(event) => setCard(event.target.value)} inputMode="numeric" autoComplete="cc-number" placeholder="4242 4242 4242 4242" required />
-              </label>
-              <div className="row">
-                <label className="field"><span>Exp</span><input value={exp} onChange={(event) => setExp(event.target.value)} placeholder="MM/YY" required /></label>
-                <label className="field"><span>CVC</span><input value={cvc} onChange={(event) => setCvc(event.target.value)} inputMode="numeric" required /></label>
-              </div>
-              <p className="small muted">Cancel more than 24 hours ahead and the hold is released. Inside 24 hours, half is kept.</p>
-            </>
-          )}
+          <p className="small muted">Booking just sets a time. You and {provider.name} agree on when to meet or start the work.</p>
           <ErrorNote error={error} />
-          <button className="btn btn-clay btn-block" disabled={busy || (mode !== "estimate" && hold < 100)}>{mode === "estimate" ? "Request this time" : `Confirm and hold ${money(hold)}`}</button>
+          <button className="btn btn-clay btn-block" disabled={busy || (mode !== "estimate" && hold < 100)}>{mode === "estimate" ? "Request this time" : "Confirm this time"}</button>
         </form>
       )}
       {step !== 2 && <ErrorNote error={error} />}

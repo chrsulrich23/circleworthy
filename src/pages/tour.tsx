@@ -23,8 +23,8 @@ const cards = [
   },
   {
     kicker: "Booking",
-    title: "Book and pay in the app",
-    body: "Pick a service, pick a person, and confirm the time and card together. A hold is placed when you confirm. Cancel more than 24 hours ahead and the hold is released. Inside 24 hours, half is kept.",
+    title: "Pick a time that works for both of you",
+    body: "Pick a service, pick a pro, and request a time. You and your pro agree on when to meet or start the work, and message each other in the app if anything changes.",
   },
 ];
 

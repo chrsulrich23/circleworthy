@@ -209,9 +209,9 @@ export function JobSheet() {
           <p data-testid="job-address"><span className="muted">Address</span><br />{booking.address}</p>
         )}
         <div className="money-row"><span>Agreed</span><strong>{chargeLabel(booking)}</strong></div>
-        {booking.paymentStatus === "authorized" && <p className="banner">Card hold is in place. It is captured when the job is finished.</p>}
-        {booking.paymentStatus === "refunded" && <p className="notice">The hold was released. {booking.refundCents ? money(booking.refundCents) + " refunded." : ""}</p>}
-        {booking.paymentStatus === "partial" && <p className="notice">A cancellation fee was kept and the rest of the hold was released.</p>}
+        {booking.paymentStatus === "authorized" && <p className="banner">This time is confirmed. You and your {providerNoun.toLowerCase()} can message each other below if anything changes.</p>}
+        {booking.paymentStatus === "refunded" && <p className="notice">This job was cancelled.</p>}
+        {booking.paymentStatus === "partial" && <p className="notice">This job was cancelled.</p>}
         {(booking.tipCents ?? 0) > 0 && <div className="money-row"><span>Tip</span><strong>{money(booking.tipCents ?? 0)}</strong></div>}
         {booking.details && Object.keys(booking.details).length > 0 && (
           <div>
@@ -258,12 +258,12 @@ export function JobSheet() {
           <button className="btn btn-danger btn-block" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/cancel`)}>Cancel</button>
         )}
         {booking.status === "confirmed" && sitter && (
-          <button className="btn btn-danger btn-block" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/provider-cancel`)}>Cancel and release the hold</button>
+          <button className="btn btn-danger btn-block" disabled={busy} onClick={() => act(`/api/bookings/${booking.id}/provider-cancel`)}>Cancel</button>
         )}
       </div>
       {(booking.status === "requested" || booking.status === "confirmed") && parent && (
         <p className="small muted">
-          Cancelling more than 24 hours ahead releases a hold in full. Inside 24 hours, half is kept. After the job starts, open a dispute instead.
+          Plans change? You can cancel before the job starts and message your {providerNoun.toLowerCase()} to pick a new time. After the job starts, open a dispute instead.
         </p>
       )}
       {booking.status === "requested" && !booking.provider && (booking.quotes ?? []).length > 0 && (
@@ -292,12 +292,12 @@ export function JobSheet() {
           <button className="btn btn-primary" disabled={busy}>Quote</button>
         </form>
       )}
-      {booking.pricingMode !== "estimate" && (booking.status === "confirmed" && booking.paymentStatus === "unpaid" || booking.status === "completed") && parent && (
+      {booking.pricingMode !== "estimate" && booking.status === "completed" && parent && (
         <form className="card stack" style={{ padding: 16 }} onSubmit={(event) => {
           event.preventDefault();
           act(`/api/bookings/${booking.id}/pay`, { cardNumber: card, exp, cvc });
         }}>
-          <h2>{booking.status === "confirmed" ? "Place a hold" : "Pay"}</h2>
+          <h2>Pay</h2>
           <p className="muted">
             {config?.paymentsMode === "stripe"
               ? "Stripe test mode. 4242 pays, 4000…0002 declines. No live charge."
@@ -308,7 +308,7 @@ export function JobSheet() {
             <label className="field"><span>Exp</span><input value={exp} onChange={(event) => setExp(event.target.value)} placeholder="MM/YY" /></label>
             <label className="field"><span>CVC</span><input value={cvc} onChange={(event) => setCvc(event.target.value)} /></label>
           </div>
-          <button className="btn btn-clay" disabled={busy}>{booking.status === "confirmed" ? "Hold" : "Pay"} {chargeLabel(booking)} with test card</button>
+          <button className="btn btn-clay" disabled={busy}>Pay {chargeLabel(booking)} with test card</button>
         </form>
       )}
       {(booking.status === "paid" || booking.status === "reviewed") && parent && (

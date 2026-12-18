@@ -2973,12 +2973,6 @@ app.post("/api/book", requireAuth, h(async (req, res) => {
   if (!offersCategory(sitter.id, category)) throw new HttpError(400, "That provider doesn't offer this service.");
   assertCanProvide(sitter, category);
   const estimateVisit = normalizePricingMode(sitter.pricing_mode) === "estimate";
-  const card = String(body.cardNumber ?? "");
-  const exp = String(body.exp ?? "").trim();
-  const cvc = String(body.cvc ?? "").trim();
-  if (!estimateVisit && (!/^\d{2}\/\d{2}$/.test(exp) || !/^\d{3,4}$/.test(cvc))) {
-    throw new HttpError(400, "Enter the expiration and security code.");
-  }
   const draft = draftForProvider(user, sitter, body, category);
   const id = insertBooking({
     clubId,
@@ -2989,44 +2983,15 @@ app.post("/api/book", requireAuth, h(async (req, res) => {
     status: "confirmed",
     draft,
   });
+  // Booking only schedules a time to meet or start work. No card is collected and no hold is placed up front.
   if (estimateVisit) {
     notify(sitter.id, `${user.name} requested ${draft.date}, ${draft.startTime}–${draft.endTime}. The price is an estimate.`, `/bookings/${id}`);
     notifyGuardian(sitter, `${user.name} requested ${sitter.name} on ${draft.date}, ${draft.startTime}–${draft.endTime}. The price is an estimate.`, `/bookings/${id}`);
-    res.status(201).json({ booking: presentBooking(user, id), held: false, provider: null, cardLast4: null, warning: null });
-    return;
-  }
-  try {
-    const created = loadBooking(id);
-    if (!created) throw new HttpError(500, "The booking was not saved.");
-    const authorized = await authorizeBooking({
-      bookingId: created.id,
-      totalCents: created.total_cents,
-      cardNumber: card,
-      destinationAccount: created.provider_stripe,
-      category: created.category,
-    });
-    run(
-      `UPDATE bookings SET payment_status = 'authorized', payment_provider = ?, payment_intent_id = ?,
-        platform_fee_cents = ?, provider_payout_cents = ?, updated_at = ?
-       WHERE id = ? AND status = 'confirmed' AND payment_status = 'unpaid'`,
-      [authorized.provider, authorized.paymentIntentId, authorized.feeCents, authorized.payoutCents, now(), id],
-    );
-    const last4 = card.replace(/\D/g, "").slice(-4);
-    run("UPDATE users SET card_last4 = ? WHERE id = ?", [last4, user.id]);
-    notify(sitter.id, `${user.name} booked you on ${draft.date}, ${draft.startTime}–${draft.endTime}, and placed a hold for ${dollars(draft.total)}.`, `/bookings/${id}`);
+  } else {
+    notify(sitter.id, `${user.name} booked you on ${draft.date}, ${draft.startTime}–${draft.endTime}.`, `/bookings/${id}`);
     notifyGuardian(sitter, `${user.name} booked ${sitter.name} on ${draft.date}, ${draft.startTime}–${draft.endTime}.`, `/bookings/${id}`);
-    res.status(201).json({
-      booking: presentBooking(user, id),
-      held: true,
-      provider: authorized.provider,
-      cardLast4: last4,
-      warning: authorized.warning ?? null,
-    });
-  } catch (error) {
-    run("DELETE FROM payment_events WHERE booking_id = ?", [id]);
-    run("DELETE FROM bookings WHERE id = ?", [id]);
-    throw error;
   }
+  res.status(201).json({ booking: presentBooking(user, id), held: false, provider: null, cardLast4: null, warning: null });
 }));
 
 app.get("/api/availability", requireAuth, (req, res) => {
@@ -3319,10 +3284,10 @@ app.post("/api/bookings/:id/pay", requireAuth, h(async (req, res) => {
   if (!booking) throw new HttpError(404, "That job doesn't exist.");
   if (booking.parent_id !== user.id) throw new HttpError(403, "Only the client pays.");
   if (booking.payment_status === "paid" || booking.payment_status === "authorized") {
-    throw new HttpError(409, booking.payment_status === "paid" ? "This job is already paid." : "A hold is already on this job.");
+    throw new HttpError(409, booking.payment_status === "paid" ? "This job is already paid." : "This job is already confirmed.");
   }
   if ((booking.pricing_mode || "hourly") === "estimate" || booking.total_cents < 100) {
-    throw new HttpError(400, "This visit is priced by estimate. Ask for a quote before placing a hold.");
+    throw new HttpError(400, "This visit is priced by estimate. Ask for a quote first.");
   }
   const hold = booking.status === "confirmed";
   const captureNow = booking.status === "completed";
@@ -3348,7 +3313,7 @@ app.post("/api/bookings/:id/pay", requireAuth, h(async (req, res) => {
        WHERE id = ? AND status = 'confirmed' AND payment_status = 'unpaid'`,
       [authorized.provider, authorized.paymentIntentId, authorized.feeCents, authorized.payoutCents, now(), booking.id],
     );
-    if (booking.provider_id) notify(booking.provider_id, `${user.name} placed a hold for ${dollars(booking.total_cents)}.`, `/bookings/${booking.id}`);
+    if (booking.provider_id) notify(booking.provider_id, `${user.name} confirmed the job for ${booking.service_date}.`, `/bookings/${booking.id}`);
     res.json({ booking: presentBooking(user, booking.id), warning: authorized.warning ?? null, provider: authorized.provider, held: true });
     return;
   }

@@ -485,16 +485,16 @@ export function cancellationEffect(input: {
     return { effect: "blocked", reason: "This job can no longer be cancelled.", keepCents: 0, refundCents: 0 };
   }
   if (input.paymentStatus !== "authorized" && input.paymentStatus !== "paid") {
-    return { effect: "free", reason: "No payment has been held, so cancelling is free.", keepCents: 0, refundCents: 0 };
+    return { effect: "free", reason: "The job was cancelled.", keepCents: 0, refundCents: 0 };
   }
   const hours = hoursUntilStart(input.serviceDate, input.startTime);
   if (hours > 24) {
-    return { effect: "void", reason: "More than 24 hours before the start, the hold is released in full.", keepCents: 0, refundCents: input.totalCents };
+    return { effect: "void", reason: "The job was cancelled.", keepCents: 0, refundCents: input.totalCents };
   }
   const keep = Math.round(input.totalCents / 2);
   return {
     effect: "partial",
-    reason: "Inside 24 hours, half the hold is kept as a cancellation fee and half is released.",
+    reason: "The job was cancelled.",
     keepCents: keep,
     refundCents: input.totalCents - keep,
   };

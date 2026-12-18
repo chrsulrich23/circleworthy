@@ -614,7 +614,7 @@ platform.post("/bookings/:id/provider-cancel", h(async (req, res) => {
      WHERE id = ?`,
     [now(), booking.id],
   );
-  notify(booking.parent_id, `${user.name} cancelled and any hold was released.`, `/bookings/${booking.id}`);
+  notify(booking.parent_id, `${user.name} cancelled the job.`, `/bookings/${booking.id}`);
   res.json({ booking: present(user, booking.id).dto });
 }));
 

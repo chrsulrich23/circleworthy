@@ -51,18 +51,16 @@ const drafts = [
       `You offer services as an independent person, not as an employee of ${brand.name}. You set your rate, you choose which jobs to accept, and you are responsible for licenses, insurance, and taxes that apply to your work.`,
       "Babysitting is only offered by pros who are 18 or older. A pro who is 14–17 needs a parent or guardian to approve the account before it can be found or take bookings, and any payout account belongs to an adult. The verification badge is set by an admin. A background-check vendor is not connected in this version.",
       "Your payout is the amount on your job and on Earnings. Tips are paid to you in full. Payouts use Stripe Connect Express when a test or live account is connected. Until then, a mock payout is recorded on the booking.",
-      "You can cancel a confirmed job before it starts. Any hold is released in full. After a job starts, disagreements go through a dispute.",
+      "You can cancel a confirmed job before it starts. If plans change, message each other to pick a new time. After a job starts, disagreements go through a dispute.",
     ],
   },
   {
     slug: "cancellations",
-    title: "Cancellation and refunds",
+    title: "Cancellations",
     body: [
       "This draft is for attorney review. It is not a finished refund policy.",
-      "Before a card is charged or a hold is placed, cancelling is free.",
-      "When a client places a hold and cancels more than 24 hours before the start, the hold is released in full.",
-      "When a client cancels inside 24 hours of the start, half of the hold is kept and half is released.",
-      "If the provider cancels before the job starts, the hold is released in full.",
+      "Booking on CircleWorthy only sets a time. The client and the provider agree on when to meet or start the work.",
+      "Either side can cancel a confirmed job before it starts. If plans change, message each other to pick a new time.",
       "After a job is in progress, the client or provider opens a dispute. An admin can refund a captured payment. There is no self-serve refund after the job has started.",
     ],
   },
@@ -338,7 +336,7 @@ export function EarningsPage() {
     <div className="stack-lg">
       <header className="page-head">
         <h1>Earnings</h1>
-        <p className="muted">Holds are captured when the job is finished. Tips are not charged a fee.</p>
+        <p className="muted">Payouts are recorded when a finished job is paid. Tips are not charged a fee.</p>
       </header>
       <div className="action-grid">
         <div className="card" style={{ padding: 12 }}>
@@ -347,7 +345,7 @@ export function EarningsPage() {
         </div>
         <div className="card" style={{ padding: 12 }}>
           <strong>{money(data.heldCents)}</strong>
-          <div className="muted">On hold</div>
+          <div className="muted">Pending</div>
         </div>
         <div className="card" style={{ padding: 12 }}>
           <strong>{money(data.tipsCents)}</strong>
