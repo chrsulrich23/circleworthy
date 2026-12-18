@@ -13,10 +13,10 @@ import { isCircleColor } from "../shared/circle-color.ts";
 import { circleGroup, circleIsSocial } from "../shared/groups.ts";
 import { cleanSmsPhone } from "../shared/qr.ts";
 import { changed, get, all, run, uid, now, migrate } from "./db.ts";
-import { seed } from "./seed.ts";
+import { resetDemo, seed } from "./seed.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
 import { appleReady } from "./apple.ts";
-import { demoModeEnabled } from "./demo-mode.ts";
+import { demoModeEnabled, demoResetOpen, demoResetStatus } from "./demo-mode.ts";
 import { backgroundCheckMode } from "./checks.ts";
 import { mailerMode, sendMail } from "./mail.ts";
 import { platform } from "./platform.ts";
@@ -96,6 +96,9 @@ import {
   companyLabel,
   websiteValue,
   weekdayOf,
+  morningSummary,
+  saveStillVouch,
+  stillVouchState,
 } from "./lib.ts";
 
 migrate();
@@ -229,6 +232,7 @@ app.get("/api/auth/config", (_req, res) => {
   res.json({
     googleConfigured: googleReady(),
     demoMode: demoModeEnabled(),
+    demoResetOpen: demoResetOpen(),
     paymentsMode: paymentsMode(),
     apple: appleReady() ? "on" : "off",
     mailer: mailerMode(),
@@ -1003,8 +1007,17 @@ app.get("/api/home", requireAuth, (req, res) => {
     activity,
     feed: user.role === "parent" ? circleFeed(user.id) : [],
     reach: user.role === "sitter" ? providerNetwork(user.id) : null,
+    morning: user.role === "sitter" ? morningSummary(user.id) : null,
   });
 });
+
+app.post("/api/demo/reset", h((req, res) => {
+  const status = demoResetStatus(process.env, req.header("x-demo-reset-token") || undefined);
+  if (status === 403) throw new HttpError(403, "Demo reset is only available in demo mode.");
+  if (status === 401) throw new HttpError(401, "Demo reset token required.");
+  resetDemo();
+  res.json({ ok: true, resetAt: new Date().toISOString() });
+}));
 
 app.get("/api/clubs", requireAuth, (req, res) => {
   const user = me(req);
@@ -1408,6 +1421,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         : null,
     vouches: vouchesByProvider.get(row.id) ?? [],
     vouchedByMe: myVouches.has(row.id),
+    stillVouch: parentViewer ? stillVouchState(user.id, row.id) : null,
     flaggedByMe: myFlags.has(row.id),
     flags: adminViewer ? flagsByProvider.get(row.id) ?? [] : undefined,
     actions: proActions(parentViewer, managesPros, privateClub(providerSource.kind), myVouches.has(row.id)),
@@ -2789,6 +2803,7 @@ app.get("/api/search", requireAuth, h((req, res) => {
       clubs: seen.circles,
       otherCircleCount: seen.otherCircleCount,
       vouchedBy: trust.vouches[0]?.name ?? null,
+      stillVouch: user.role === "parent" ? stillVouchState(user.id, row.id) : null,
       coverage: coverageFor(storedArea(row.service_area_json), user),
       trust: {
         friends: trust.friendsUsed.map((friend) => friend.name),
@@ -2941,7 +2956,17 @@ app.get("/api/sitters/:id", requireAuth, h((req, res) => {
       user.role === "parent" && user.id !== sitter.id
         ? seen.circles.map((club) => ({ id: club.id, name: club.name }))
         : [],
+    stillVouch: user.role === "parent" && user.id !== sitter.id ? stillVouchState(user.id, sitter.id) : null,
   });
+}));
+
+app.post("/api/pros/:id/still-vouch", requireAuth, h((req, res) => {
+  const user = me(req);
+  const decision = bodyOf(req).decision;
+  if (decision !== "yes" && decision !== "later") throw new HttpError(400, "Choose yes or not right now.");
+  const bookingId = bodyOf(req).bookingId ? String(bodyOf(req).bookingId) : null;
+  const state = saveStillVouch(user, req.params.id, decision, bookingId);
+  res.json(state);
 }));
 
 app.post("/api/sitters/:id/request", requireAuth, h((req, res) => {
@@ -3149,6 +3174,27 @@ app.post("/api/bookings/:id/decline", requireAuth, h((req, res) => {
     "That request is no longer open.",
   );
   notify(booking.parent_id, `${user.name} declined the ${booking.service_date} request.`, `/bookings/${booking.id}`);
+  res.json({ booking: presentBooking(user, booking.id) });
+}));
+
+app.post("/api/bookings/:id/en-route", requireAuth, h((req, res) => {
+  const user = me(req);
+  const booking = loadBooking(req.params.id);
+  if (!booking) throw new HttpError(404, "That job doesn't exist.");
+  if (user.role !== "sitter" || booking.provider_id !== user.id) {
+    throw new HttpError(403, "Only the booked pro can share an ETA.");
+  }
+  const minutes = Number(bodyOf(req).etaMinutes);
+  if (![10, 15, 20, 30].includes(minutes)) throw new HttpError(400, "Choose 10, 15, 20, or 30 minutes.");
+  const ts = now();
+  transition(
+    booking,
+    `UPDATE bookings SET en_route_eta_minutes = ?, en_route_at = ?, updated_at = ?
+     WHERE id = ? AND status = 'confirmed' AND provider_id = ?`,
+    [minutes, ts, ts, booking.id, user.id],
+    "Mark on the way after the job is confirmed.",
+  );
+  notify(booking.parent_id, `${user.name} is on the way. About ${minutes} minutes.`, `/bookings/${booking.id}`);
   res.json({ booking: presentBooking(user, booking.id) });
 }));
 

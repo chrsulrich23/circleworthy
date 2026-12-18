@@ -140,6 +140,8 @@ export type BookingRow = {
   completion_summary: string | null;
   completion_photo: string | null;
   shared_to_circle: number | null;
+  en_route_eta_minutes: number | null;
+  en_route_at: string | null;
 };
 
 const BOOKING_SELECT = `
@@ -977,9 +979,186 @@ export function bookingDto(booking: BookingRow, user: UserRow, opts?: { reviews?
       status: row.status,
     })),
     canAccept: access === "candidate",
+    canRespond:
+      user.role === "sitter" &&
+      booking.kind === "direct_request" &&
+      booking.status === "requested" &&
+      booking.provider_id === user.id,
+    enRouteEtaMinutes: booking.en_route_eta_minutes ?? null,
+    enRouteAt: booking.en_route_at ?? null,
+    stillVouch:
+      access === "parent" && booking.provider_id && ["completed", "paid", "reviewed"].includes(booking.status)
+        ? stillVouchState(user.id, booking.provider_id)
+        : null,
     access,
     createdAt: booking.created_at,
   };
+}
+
+const FINISHED_JOB = "('completed', 'paid', 'reviewed')";
+
+export type StillVouch = {
+  eligible: boolean;
+  decision: "yes" | "later" | null;
+  verifiedAt: string | null;
+  recentVouches: number;
+};
+
+export function recentVouchCount(providerId: string) {
+  const since = new Date(Date.now() - 14 * 86400000).toISOString();
+  return Number(
+    get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM vouches
+       WHERE provider_id = ? AND COALESCE(verified_at, created_at) >= ?`,
+      [providerId, since],
+    )?.n ?? 0,
+  );
+}
+
+export function stillVouchState(homeownerId: string, providerId: string): StillVouch {
+  const row = get<{ decision: string; verified_at: string | null }>(
+    "SELECT decision, verified_at FROM still_vouches WHERE homeowner_id = ? AND provider_id = ?",
+    [homeownerId, providerId],
+  );
+  const booked = get<{ ok: number }>(
+    `SELECT 1 AS ok FROM bookings WHERE parent_id = ? AND provider_id = ? AND status IN ${FINISHED_JOB} LIMIT 1`,
+    [homeownerId, providerId],
+  );
+  const vouched = get<{ ok: number }>(
+    "SELECT 1 AS ok FROM vouches WHERE voucher_id = ? AND provider_id = ? LIMIT 1",
+    [homeownerId, providerId],
+  );
+  const decision = row?.decision === "yes" || row?.decision === "later" ? row.decision : null;
+  return {
+    eligible: Boolean(booked || vouched),
+    decision,
+    verifiedAt: row?.verified_at ?? null,
+    recentVouches: recentVouchCount(providerId),
+  };
+}
+
+export function saveStillVouch(homeowner: UserRow, providerId: string, decision: "yes" | "later", bookingId?: string | null) {
+  if (homeowner.role !== "parent") throw new HttpError(403, "Only a homeowner can answer this.");
+  const provider = userById(providerId);
+  if (!provider || provider.role !== "sitter") throw new HttpError(404, "That pro doesn't exist.");
+  if (bookingId) {
+    const booking = get<{ parent_id: string; provider_id: string | null }>(
+      "SELECT parent_id, provider_id FROM bookings WHERE id = ?",
+      [bookingId],
+    );
+    if (!booking || booking.parent_id !== homeowner.id || booking.provider_id !== providerId) {
+      throw new HttpError(400, "That job isn't between you and this pro.");
+    }
+  }
+  const state = stillVouchState(homeowner.id, providerId);
+  if (!state.eligible) throw new HttpError(403, "Still vouch is for pros you have booked or vouched for.");
+  const ts = now();
+  const existing = get<{ id: string }>(
+    "SELECT id FROM still_vouches WHERE homeowner_id = ? AND provider_id = ?",
+    [homeowner.id, providerId],
+  );
+  if (existing) {
+    run(
+      `UPDATE still_vouches
+       SET decision = ?, booking_id = COALESCE(?, booking_id), verified_at = ?, updated_at = ?
+       WHERE id = ?`,
+      [decision, bookingId ?? null, decision === "yes" ? ts : null, ts, existing.id],
+    );
+  } else {
+    run(
+      `INSERT INTO still_vouches (id, homeowner_id, provider_id, booking_id, decision, verified_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [uid("still"), homeowner.id, providerId, bookingId ?? null, decision, decision === "yes" ? ts : null, ts, ts],
+    );
+  }
+  if (decision === "yes") refreshVerifiedVouch(homeowner.id, providerId, ts);
+  return stillVouchState(homeowner.id, providerId);
+}
+
+function refreshVerifiedVouch(homeownerId: string, providerId: string, ts: string) {
+  const touched = run("UPDATE vouches SET verified_at = ? WHERE voucher_id = ? AND provider_id = ?", [ts, homeownerId, providerId]);
+  if (Number(touched.changes) > 0) return;
+  const club =
+    get<{ id: string }>(
+      `SELECT c.id AS id FROM clubs c
+       WHERE c.id IN (SELECT club_id FROM club_members WHERE user_id = ?)
+         AND c.id IN (SELECT club_id FROM club_providers WHERE provider_id = ?)
+       ORDER BY c.name LIMIT 1`,
+      [homeownerId, providerId],
+    ) ??
+    get<{ id: string }>(
+      `SELECT club_id AS id FROM bookings
+       WHERE parent_id = ? AND provider_id = ? AND club_id IS NOT NULL
+       ORDER BY updated_at DESC LIMIT 1`,
+      [homeownerId, providerId],
+    );
+  if (!club?.id) return;
+  run(
+    `INSERT INTO vouches (id, club_id, voucher_id, provider_id, body, created_at, verified_at)
+     VALUES (?, ?, ?, ?, 'Still vouch for them.', ?, ?)
+     ON CONFLICT(voucher_id, provider_id, club_id) DO UPDATE SET verified_at = excluded.verified_at`,
+    [uid("vouch"), club.id, homeownerId, providerId, ts, ts],
+  );
+}
+
+export type MorningSummary = {
+  greeting: string;
+  overnightVouches: number;
+  overnight: { id: string; name: string; body: string; at: string }[];
+  pendingRequests: number;
+  todayJobs: number;
+};
+
+export function morningSummary(providerId: string): MorningSummary {
+  const since = new Date(Date.now() - 18 * 60 * 60 * 1000).toISOString();
+  const overnight = all<{ id: string; name: string; body: string; at: string }>(
+    `SELECT v.id, u.name, v.body, COALESCE(v.verified_at, v.created_at) AS at
+     FROM vouches v JOIN users u ON u.id = v.voucher_id
+     WHERE v.provider_id = ? AND COALESCE(v.verified_at, v.created_at) >= ?
+     ORDER BY at DESC`,
+    [providerId, since],
+  );
+  const pendingRequests = Number(
+    get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM bookings b
+       WHERE b.status = 'requested' AND (
+         b.provider_id = ?
+         OR (b.provider_id IS NULL AND b.kind = 'open_post' AND b.club_id IN (
+           SELECT club_id FROM club_providers WHERE provider_id = ?
+         ))
+       )`,
+      [providerId, providerId],
+    )?.n ?? 0,
+  );
+  const todayJobs = Number(
+    get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM bookings
+       WHERE provider_id = ? AND service_date = ? AND status IN ('confirmed', 'in_progress')`,
+      [providerId, localIsoDate()],
+    )?.n ?? 0,
+  );
+  return {
+    greeting: timeGreeting(),
+    overnightVouches: overnight.length,
+    overnight,
+    pendingRequests,
+    todayJobs,
+  };
+}
+
+function timeGreeting(date = new Date()) {
+  const hour = date.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function localIsoDate() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 export function snapshotKids(parentId: string, childIds: string[]) {

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { areaLine, coverageFor, milesBetween, zipByCode, type ServiceArea } from "../shared/area.ts";
-import { demoModeEnabled } from "./demo-mode.ts";
+import { demoModeEnabled, demoResetOpen, demoResetStatus } from "./demo-mode.ts";
 import { AGE_RULE } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
 import { demoAccounts, demoPassword } from "../shared/demo.ts";
@@ -42,12 +42,13 @@ async function ready() {
   throw new Error("API did not start");
 }
 
-async function call(pathname: string, opts: { method?: string; token?: string; body?: unknown } = {}) {
+async function call(pathname: string, opts: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {}) {
   const res = await fetch(`${base}${pathname}`, {
     method: opts.method ?? (opts.body ? "POST" : "GET"),
     headers: {
       ...(opts.body ? { "Content-Type": "application/json" } : {}),
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      ...(opts.headers ?? {}),
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
@@ -156,6 +157,101 @@ function assertInviteQr() {
   }
 }
 
+function assertMigrateAgain() {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "server/migrate-again.ts"], {
+      cwd: process.cwd(),
+      env: { ...process.env, DATABASE_PATH: dbPath },
+    });
+    let output = "";
+    child.stdout?.on("data", (chunk) => {
+      output += chunk.toString();
+    });
+    child.stderr?.on("data", (chunk) => {
+      output += chunk.toString();
+    });
+    child.on("exit", (status) => {
+      if (status === 0 && output.includes("migrate-ok")) resolve();
+      else reject(new Error(`second migrate ${status} ${output}`));
+    });
+  });
+}
+
+async function assertProDemo() {
+  const owen = await login("owen@pros.example");
+  const before = await call("/api/home", { token: owen });
+  assert(before.status === 200, "owen home");
+  const pendingBefore = before.data.morning.pendingRequests as number;
+  assert(pendingBefore >= 1, "owen has a pending request");
+  assert(["Good morning", "Good afternoon", "Good evening"].includes(before.data.morning.greeting), "time-aware greeting");
+  const handy = before.data.bookings.find((booking: { id: string }) => booking.id === "book_handy_ana");
+  assert(handy?.canRespond === true && handy?.canAccept === false && handy?.status === "requested", "direct request offers accept without a quote");
+  const badEta = await call("/api/bookings/book_handy_ana/en-route", { token: owen, body: { etaMinutes: 12 } });
+  assert(badEta.status === 409 || badEta.status === 400, "eta waits for a confirmed job");
+  const accepted = await call("/api/bookings/book_handy_ana/accept", { method: "POST", token: owen });
+  assert(accepted.status === 200 && accepted.data.booking.status === "confirmed", `accept direct request ${accepted.status} ${accepted.data.error ?? ""}`);
+  const wrongEta = await call("/api/bookings/book_handy_ana/en-route", { token: owen, body: { etaMinutes: 12 } });
+  assert(wrongEta.status === 400, "eta choices are 10, 15, 20, or 30");
+  const eta = await call("/api/bookings/book_handy_ana/en-route", { token: owen, body: { etaMinutes: 15 } });
+  assert(eta.status === 200 && eta.data.booking.enRouteEtaMinutes === 15 && eta.data.booking.enRouteAt, "on my way stores the eta");
+  const ana = await login("ana@ocala.example");
+  const anaView = await call("/api/bookings/book_handy_ana", { token: ana });
+  assert(anaView.data.booking.enRouteEtaMinutes === 15 && anaView.data.booking.status === "confirmed", "homeowner sees the eta");
+  const started = await call("/api/bookings/book_handy_ana/start", { method: "POST", token: owen });
+  assert(started.status === 200 && started.data.booking.status === "in_progress", "start still moves a confirmed job");
+  const after = await call("/api/home", { token: owen });
+  assert(after.data.morning.pendingRequests === pendingBefore - 1, "accepting a direct request clears it from the morning count");
+  const finished = await call("/api/bookings/book_mech_ana", { token: ana });
+  assert(finished.data.booking.stillVouch?.eligible === true && finished.data.booking.stillVouch?.decision == null, "completed job asks still vouch");
+  const beforeCount = finished.data.booking.stillVouch.recentVouches as number;
+  const yes = await call("/api/pros/usr_rosa/still-vouch", { token: ana, body: { decision: "yes", bookingId: "book_mech_ana" } });
+  assert(yes.status === 200 && yes.data.decision === "yes" && yes.data.recentVouches === beforeCount + 1, `yes still vouch ${yes.status} ${yes.data.error ?? ""} ${yes.data.recentVouches}`);
+  const later = await call("/api/pros/usr_diego/still-vouch", { token: ana, body: { decision: "later" } });
+  assert(later.status === 200 && later.data.decision === "later", "not right now dismisses");
+  const diegoCard = await call("/api/sitters/usr_diego", { token: ana });
+  assert(diegoCard.data.stillVouch.decision === "later", "dismissal sticks for the homeowner");
+  assert(diegoCard.data.trust.vouches.length >= 1, "passing does not remove the public vouch");
+  assert(
+    !diegoCard.data.trust.vouches.some((vouch: { body: string }) => /not right now/i.test(vouch.body)),
+    "passing stays off the public vouch",
+  );
+  const diego = await login("diego@pros.example");
+  const morning = await call("/api/home", { token: diego });
+  assert(morning.data.morning.overnightVouches >= 1, "diego has an overnight vouch");
+  assert(
+    morning.data.morning.overnight.some((vouch: { name: string }) => vouch.name === "Maya Alvarez"),
+    "seeded overnight vouch is Maya",
+  );
+  assert(typeof morning.data.morning.todayJobs === "number", "today's jobs is a count");
+  if (!demoModeEnabled(process.env)) {
+    const blocked = await call("/api/demo/reset", { method: "POST" });
+    assert(blocked.status === 403, "reset is refused when demo mode is off");
+    return;
+  }
+  const resetHeaders: Record<string, string> = {};
+  const resetToken = process.env.DEMO_RESET_TOKEN?.trim();
+  if (resetToken) resetHeaders["X-Demo-Reset-Token"] = resetToken;
+  if (resetToken) {
+    const denied = await call("/api/demo/reset", { method: "POST", headers: { "X-Demo-Reset-Token": "nope" } });
+    assert(denied.status === 401, "a configured token rejects the wrong header");
+  }
+  const reset = await call("/api/demo/reset", { method: "POST", headers: resetHeaders });
+  assert(reset.status === 200 && reset.data.ok === true && typeof reset.data.resetAt === "string", `demo reset ${reset.status} ${reset.data.error ?? ""}`);
+  const health = await call("/api/health");
+  assert(health.status === 200 && health.data.ok === true, "health after reset");
+  const freshConfig = await call("/api/auth/config");
+  assert(freshConfig.data.demoMode === true, "demo mode stays on after reset");
+  const owenAgain = await login("owen@pros.example");
+  const restored = await call("/api/bookings/book_handy_ana", { token: owenAgain });
+  assert(restored.status === 200 && restored.data.booking.status === "requested" && restored.data.booking.canRespond === true, "reset restores Owen's open request");
+  const diegoAgain = await login("diego@pros.example");
+  const morningAgain = await call("/api/home", { token: diegoAgain });
+  assert(
+    morningAgain.data.morning.overnight.some((vouch: { name: string }) => vouch.name === "Maya Alvarez"),
+    "reset restores the overnight vouch",
+  );
+}
+
 async function main() {
   assertInviteQr();
   const child: ChildProcess = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "server/index.ts"], {
@@ -182,6 +278,7 @@ async function main() {
   });
   try {
     await ready();
+    await assertMigrateAgain();
     const health = await call("/api/health");
     assert(health.data.name === brand.name, `name ${health.data.name}`);
     assert(health.data.tagline === "The people your friends already trust.", "tagline");
@@ -801,12 +898,10 @@ async function main() {
         cvc: "123",
       },
     });
-    assert(booked.status === 201 && booked.data.held === true, `book ${booked.data.error}`);
-    assert(booked.data.booking.status === "confirmed" && booked.data.booking.paymentStatus === "authorized", "confirmed hold");
+    assert(booked.status === 201 && booked.data.held === false, `book ${booked.data.error ?? booked.status}`);
+    assert(booked.data.booking.status === "confirmed" && booked.data.booking.paymentStatus === "unpaid", "a booking confirms without collecting a card");
     assertNoFee(booked.data, "book flow");
-    assert(booked.data.cardLast4 === "4242", "remembers card");
-    const meCard = await call("/api/me", { token: chris });
-    assert(meCard.data.user.cardLast4 === "4242", "card last4 saved");
+    assert(booked.data.cardLast4 == null, "booking does not store a card");
 
     const preview = await call("/api/invites/noble-customers");
     assert(preview.status === 200 && preview.data.memberCount >= 2 && preview.data.providerCount >= 1, "invite preview counts");
@@ -1399,6 +1494,12 @@ async function main() {
     assert(config.data.paymentsMode === "mock", "mock mode");
     assert(config.data.apple === "off", "apple config");
     assert(config.data.demoMode === demoModeEnabled(process.env), "config reports this process's demo mode");
+    assert(config.data.demoResetOpen === demoResetOpen(process.env), "client reset is open only when demo mode has no token");
+    assert(demoResetStatus({ NODE_ENV: "production" }, undefined) === 403, "reset stays off outside demo mode");
+    assert(demoResetStatus({ NODE_ENV: "production", DEMO_MODE: "true", DEMO_RESET_TOKEN: "secret" }, undefined) === 401, "missing reset token");
+    assert(demoResetStatus({ NODE_ENV: "production", DEMO_MODE: "true", DEMO_RESET_TOKEN: "secret" }, "nope") === 401, "wrong reset token");
+    assert(demoResetStatus({ NODE_ENV: "production", DEMO_MODE: "true", DEMO_RESET_TOKEN: "secret" }, "secret") === null, "matching reset token");
+    assert(demoResetStatus({ DEMO_MODE: "true" }, undefined) === null, "open reset when no token is set");
     assert(typeof config.data.demoMode === "boolean", "demo mode is a boolean");
     assert(demoModeEnabled({ NODE_ENV: "development" }) === true, "development shows demo accounts");
     assert(demoModeEnabled({}) === true, "an unset environment shows demo accounts");
@@ -1664,6 +1765,7 @@ async function main() {
     assert(sarahGallery.status === 403, "a care pro cannot upload work photos");
     const helenTrade = await call("/api/me", { token: helenLogin });
     assert(helenTrade.data.user.careOnly !== true && helenTrade.data.user.companyName === "Hayes Plumbing", "a plumber keeps the company");
+    await assertProDemo();
     console.log("smoke ok");
   } catch (error) {
     console.error(logs);

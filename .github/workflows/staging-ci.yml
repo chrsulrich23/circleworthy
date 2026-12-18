@@ -1,0 +1,55 @@
+name: Staging CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      reset_demo_data:
+        description: Reset staging demo data
+        type: boolean
+        default: false
+
+jobs:
+  ci:
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run smoke
+
+  reset-demo:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.reset_demo_data == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reset staging demo data
+        env:
+          DEMO_RESET_TOKEN: ${{ secrets.DEMO_RESET_TOKEN }}
+        run: |
+          set -euo pipefail
+          staging="https://circleworthy.onrender.com"
+          args=(-sS -o /tmp/reset.json -w "%{http_code}" -X POST "$staging/api/demo/reset")
+          if [ -n "${DEMO_RESET_TOKEN}" ]; then
+            args+=(-H "X-Demo-Reset-Token: ${DEMO_RESET_TOKEN}")
+          fi
+          code="$(curl "${args[@]}")"
+          echo "reset status ${code}"
+          cat /tmp/reset.json
+          echo
+          test "$code" = "200"
+          node -e 'const data = require("/tmp/reset.json"); if (data.ok !== true) process.exit(1)'
+          health="$(curl -fsS "$staging/api/health")"
+          echo "$health"
+          node -e 'const data = JSON.parse(process.argv[1]); if (data.ok !== true) process.exit(1)' "$health"
+          config="$(curl -fsS "$staging/api/auth/config")"
+          echo "$config"
+          node -e 'const data = JSON.parse(process.argv[1]); if (data.demoMode !== true) process.exit(1)' "$config"

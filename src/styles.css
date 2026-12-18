@@ -1887,3 +1887,136 @@ body:has(.tabbar) .cookie {
     animation-duration: 0.01ms !important;
   }
 }
+
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--mist);
+  color: var(--ink-secondary);
+  font-size: 0.84rem;
+}
+.demo-reset {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.demo-banner .btn,
+.demo-reset .btn {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.morning-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--trust-border);
+  background:
+    linear-gradient(180deg, rgba(236, 253, 245, 0.9), #ffffff 42%),
+    var(--card);
+  box-shadow: var(--shadow);
+}
+.morning-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.morning-stat {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-height: 72px;
+  padding: 10px 8px;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  color: inherit;
+  font: inherit;
+}
+button.morning-stat { cursor: pointer; }
+.morning-stat strong {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+.morning-stat span {
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+.morning-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.morning-list li {
+  display: grid;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.next-job {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+}
+.next-job > .card-link {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+}
+.request-actions,
+.eta-choices,
+.still-vouch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.request-actions .btn,
+.eta-choices .btn,
+.still-vouch-actions .btn {
+  flex: 1 1 120px;
+}
+
+.eta-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin: 4px 0 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--trust-soft);
+  color: var(--trust);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.route-status { gap: 8px; }
+
+.still-vouch {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--trust-border);
+  background: var(--trust-soft);
+}
+.still-vouch-done {
+  background: var(--card);
+}
+
+@media (max-width: 420px) {
+  .morning-stat span { font-size: 0.7rem; }
+}

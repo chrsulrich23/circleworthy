@@ -3,7 +3,7 @@ import { brand } from "../shared/brand.ts";
 import { catalog } from "../shared/catalog.ts";
 import { demoAccounts, demoPassword } from "../shared/demo.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
-import { all, get, run, transaction } from "./db.ts";
+import { all, clearAllTables, get, run, transaction } from "./db.ts";
 import { hashPassword, notify } from "./lib.ts";
 
 function isoDays(offset: number) {
@@ -395,6 +395,11 @@ function ensureNobleNetwork() {
       [ts, ahead(365)],
     );
   }
+}
+
+export function resetDemo() {
+  clearAllTables();
+  seed();
 }
 
 export function seed() {
@@ -1148,6 +1153,26 @@ export function seed() {
   ensureUnread();
   ensureCareGallery();
   ensureShowcase();
+  ensureOvernightVouches();
+}
+
+function ensureOvernightVouches() {
+  const when = ago(0.35);
+  const nights: [string, string, string, string][] = [
+    ["still_maya_diego", "usr_maya", "usr_diego", "vouch_maya_diego"],
+    ["still_bob_sarah", "usr_bob", "usr_sarah", "vouch_bob_sarah"],
+  ];
+  for (const [id, homeownerId, providerId, vouchId] of nights) {
+    if (!get("SELECT 1 AS ok FROM users WHERE id = ?", [providerId])) continue;
+    if (!get("SELECT 1 AS ok FROM vouches WHERE id = ?", [vouchId])) continue;
+    run("UPDATE vouches SET verified_at = ? WHERE id = ? AND verified_at IS NULL", [when, vouchId]);
+    run(
+      `INSERT INTO still_vouches (id, homeowner_id, provider_id, booking_id, decision, verified_at, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, 'yes', ?, ?, ?)
+       ON CONFLICT(homeowner_id, provider_id) DO NOTHING`,
+      [id, homeownerId, providerId, when, when, when],
+    );
+  }
 }
 
 function ensureCareGallery() {

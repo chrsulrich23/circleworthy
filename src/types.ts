@@ -128,6 +128,10 @@ export type Booking = {
   myReview: { stars: number; body: string } | null;
   reviews: Review[];
   canAccept: boolean;
+  canRespond?: boolean;
+  enRouteEtaMinutes?: number | null;
+  enRouteAt?: string | null;
+  stillVouch?: StillVouch | null;
   access: string;
   createdAt: string;
   details?: Record<string, string | number | boolean>;
@@ -192,9 +196,25 @@ export type ClubSummary = {
   invitePolicy?: "members" | "owners";
 };
 
+export type StillVouch = {
+  eligible: boolean;
+  decision: "yes" | "later" | null;
+  verifiedAt: string | null;
+  recentVouches: number;
+};
+
+export type MorningSummary = {
+  greeting: string;
+  overnightVouches: number;
+  overnight: { id: string; name: string; body: string; at: string }[];
+  pendingRequests: number;
+  todayJobs: number;
+};
+
 export type Config = {
   googleConfigured: boolean;
   demoMode?: boolean;
+  demoResetOpen?: boolean;
   paymentsMode: "stripe" | "mock";
   apple: "off" | "on" | "stub";
   mailer?: string;
