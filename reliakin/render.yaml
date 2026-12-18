@@ -1,0 +1,46 @@
+# Render blueprint. Not deployed from this repo. Review it, then create the
+# service from the dashboard when you are ready to pay for hosting.
+services:
+  - type: web
+    name: reliakin
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: /var/data/reliakin.sqlite
+      - key: PLATFORM_FEE_PERCENT
+        value: "10"
+      - key: MAGIC_LINK_PREVIEW
+        value: "false"
+      - key: PUBLIC_URL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PUBLISHABLE_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: APPLE_CLIENT_ID
+        sync: false
+      - key: APPLE_TEAM_ID
+        sync: false
+      - key: APPLE_KEY_ID
+        sync: false
+      - key: APPLE_PRIVATE_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: BACKGROUND_CHECK_PROVIDER
+        value: none
+    disk:
+      name: reliakin-data
+      mountPath: /var/data
+      sizeGB: 1

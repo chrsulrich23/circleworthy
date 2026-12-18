@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#F4F0E8"/>
+  <rect y="360" width="800" height="240" fill="#C4B48A"/>
+  <path d="M40 360 C120 250 180 330 260 280 C340 220 400 340 500 260 C600 180 680 300 780 240 L780 360 Z" fill="#8a6420"/>
+  <rect x="90" y="180" width="28" height="180" fill="#5c4312"/>
+  <circle cx="104" cy="160" r="54" fill="#1f6b4a"/>
+  <text x="48" y="560" font-family="Georgia, serif" font-size="36" fill="#16324F">Before</text>
+</svg>

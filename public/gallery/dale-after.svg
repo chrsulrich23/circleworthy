@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#E7F2EA"/>
+  <rect x="70" y="250" width="420" height="250" fill="#FFFDF8" stroke="#16324F" stroke-width="8"/>
+  <polygon points="50,260 280,90 510,260" fill="#1f6b4a"/>
+  <rect x="230" y="340" width="90" height="160" fill="#F2B84B"/>
+  <rect x="120" y="310" width="70" height="60" fill="#6FB3D2"/>
+  <rect x="360" y="310" width="70" height="60" fill="#6FB3D2"/>
+  <rect x="560" y="180" width="180" height="230" rx="12" fill="#FFFDF8" stroke="#144832" stroke-width="6"/>
+  <rect x="584" y="214" width="132" height="12" fill="#16324F"/>
+  <rect x="584" y="244" width="100" height="12" fill="#144832"/>
+  <rect x="584" y="274" width="120" height="12" fill="#6FB3D2"/>
+  <text x="70" y="560" font-family="Georgia, serif" font-size="36" fill="#16324F">After</text>
+</svg>

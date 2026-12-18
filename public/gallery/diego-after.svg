@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#F4F0E8"/>
+  <rect y="340" width="800" height="260" fill="#1f6b4a"/>
+  <path d="M0 390 H800" stroke="#E7F2EA" stroke-width="8"/>
+  <path d="M0 450 H800" stroke="#E7F2EA" stroke-width="8"/>
+  <rect x="120" y="160" width="26" height="180" fill="#5c4312"/>
+  <circle cx="133" cy="140" r="48" fill="#144832"/>
+  <circle cx="620" cy="120" r="42" fill="#F2B84B"/>
+  <text x="48" y="560" font-family="Georgia, serif" font-size="36" fill="#FFFDF8">After</text>
+</svg>

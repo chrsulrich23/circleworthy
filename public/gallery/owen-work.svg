@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#F4F0E8"/>
+  <rect x="80" y="80" width="640" height="440" rx="8" fill="#FFFDF8" stroke="#16324F" stroke-width="8"/>
+  <rect x="140" y="160" width="360" height="18" fill="#8a6420"/>
+  <rect x="160" y="190" width="220" height="130" fill="#16324F"/>
+  <rect x="180" y="210" width="180" height="90" fill="#6FB3D2"/>
+  <rect x="520" y="150" width="16" height="220" fill="#144832"/>
+  <rect x="470" y="250" width="120" height="16" fill="#144832"/>
+  <text x="140" y="470" font-family="Georgia, serif" font-size="36" fill="#16324F">Mounted</text>
+</svg>

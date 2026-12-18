@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: circleworthy
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: DATABASE_PATH
+        value: /tmp/reliakin.sqlite
+      - key: PLATFORM_FEE_PERCENT
+        value: "10"
+      - key: MAGIC_LINK_PREVIEW
+        value: "false"
+      - key: BACKGROUND_CHECK_PROVIDER
+        value: none
