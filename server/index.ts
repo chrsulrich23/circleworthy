@@ -3622,7 +3622,8 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Something went wrong." });
 });
 
+const host = process.env.HOST || "0.0.0.0";
 const port = Number(process.env.PORT || 8787);
-app.listen(port, () => {
-  console.log(`${brand.name} API on http://127.0.0.1:${port} (payments: ${paymentsMode()}, fee ${feePercent()}%)`);
+app.listen(port, host, () => {
+  console.log(`${brand.name} API on http://${host}:${port} (payments: ${paymentsMode()}, fee ${feePercent()}%)`);
 });
