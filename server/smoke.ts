@@ -641,13 +641,14 @@ async function main() {
       "pest-control", "tree-service", "pressure-washing", "fencing", "gutters", "landscaping",
       "house-cleaning", "carpet-tile-cleaning", "flooring", "remodel-drywall", "locksmith",
       "house-farm-sitter", "tutor", "mobile-detailing", "moving-junk-removal", "home-inspection",
+      "real-estate-agent", "loan-officer", "land-surveyor", "insurance-agent", "title-closing",
     ];
-    assert(live.length === 32, "catalog covers 32 trades");
+    assert(live.length === 37, "catalog covers 37 trades");
     assert(
       live.every((slug) => summary.data.categories.some((c: { slug: string; active: boolean }) => c.slug === slug && c.active)),
       "every category is live",
     );
-    assert(summary.data.categories.filter((c: { active: boolean }) => c.active).length === 32, "admin lists 32 live categories");
+    assert(summary.data.categories.filter((c: { active: boolean }) => c.active).length === 37, "admin lists 37 live categories");
     assert(summary.data.categories.find((c: { slug: string; feePercent: number }) => c.slug === "plumbing")?.feePercent === 12, "plumbing fee");
     const adminBooking = await call(`/api/bookings/${jobId}`, { token: admin });
     assert(adminBooking.data.booking.platformFeeCents === 720, "admin sees fee");
@@ -716,7 +717,7 @@ async function main() {
       ["moving-junk-removal", "Moving / junk removal", "Mover / hauler", "visit"],
       ["home-inspection", "Home inspection", "Home inspector", "visit"],
     ];
-    assert(publicCategories.data.categories.length === 32, "public catalog has 32 services");
+    assert(publicCategories.data.categories.length === 37, "public catalog has 37 services");
     for (const [slug, name, noun, rate] of added) {
       const item = publicCategories.data.categories.find((row: { slug: string }) => row.slug === slug) as {
         name?: string;
@@ -757,6 +758,182 @@ async function main() {
       "Water quality testing", "Sewer scope", "Thermal imaging", "Pre-listing inspection",
     ];
     assert(inspectionSpecialties.every((name) => inspection?.subServices?.includes(name)), "home inspection specialties");
+    const realtorCircle: {
+      slug: string;
+      name: string;
+      providerNoun: string;
+      clientNoun: string;
+      rateLabel: string;
+      feePercent: number;
+      subServices: string[];
+      fields: string[];
+      select: { key: string; options: string[] };
+    }[] = [
+      {
+        slug: "real-estate-agent",
+        name: "Real estate agent",
+        providerNoun: "Agent",
+        clientNoun: "Client",
+        rateLabel: "consultation",
+        feePercent: 0,
+        subServices: ["Buyer representation", "Listing / selling", "Market valuation (CMA)", "Relocation / out-of-area referral", "Investment properties", "New construction"],
+        fields: ["brokerage", "licenseNumber", "serviceAreas", "transactionType"],
+        select: { key: "transactionType", options: ["Buying", "Selling", "Both", "Referral"] },
+      },
+      {
+        slug: "loan-officer",
+        name: "Loan officer / mortgage broker",
+        providerNoun: "Loan officer",
+        clientNoun: "Client",
+        rateLabel: "consultation",
+        feePercent: 0,
+        subServices: ["Pre-approval", "Conventional loan", "FHA / VA loan", "Jumbo loan", "Refinance", "Construction / rehab loan", "HELOC"],
+        fields: ["nmlsId", "lenderName", "loanType", "timeline"],
+        select: { key: "loanType", options: ["Pre-approval", "Conventional loan", "FHA / VA loan", "Jumbo loan", "Refinance", "Construction / rehab loan", "HELOC"] },
+      },
+      {
+        slug: "land-surveyor",
+        name: "Land surveyor",
+        providerNoun: "Surveyor",
+        clientNoun: "Client",
+        rateLabel: "survey",
+        feePercent: 10,
+        subServices: ["Boundary survey", "Elevation certificate", "ALTA / NSPS survey", "Lot stakeout", "New construction survey", "Fence line survey"],
+        fields: ["licensed", "rushAvailable", "parcelAddress", "surveyType"],
+        select: { key: "surveyType", options: ["Boundary survey", "Elevation certificate", "ALTA / NSPS survey", "Lot stakeout", "New construction survey", "Fence line survey"] },
+      },
+      {
+        slug: "insurance-agent",
+        name: "Insurance agent",
+        providerNoun: "Insurance agent",
+        clientNoun: "Client",
+        rateLabel: "quote",
+        feePercent: 0,
+        subServices: ["Homeowners policy", "Wind / hurricane coverage", "Flood insurance", "4-point & wind-mit binder", "Landlord / investment policy", "Auto + home bundle"],
+        fields: ["agencyName", "independentBroker", "coverageNeeded", "closingDate"],
+        select: { key: "coverageNeeded", options: ["Homeowners policy", "Wind / hurricane coverage", "Flood insurance", "4-point & wind-mit binder", "Landlord / investment policy", "Auto + home bundle"] },
+      },
+      {
+        slug: "title-closing",
+        name: "Title & closing professional",
+        providerNoun: "Title pro",
+        clientNoun: "Client",
+        rateLabel: "closing",
+        feePercent: 0,
+        subServices: ["Title search & insurance", "Escrow coordination", "Residential closing", "Refinance closing", "Mobile notary / mail-away", "FSBO closing"],
+        fields: ["titleCompany", "mobileClosing", "closingType", "targetClosingDate"],
+        select: { key: "closingType", options: ["Title search & insurance", "Escrow coordination", "Residential closing", "Refinance closing", "Mobile notary / mail-away", "FSBO closing"] },
+      },
+    ];
+    assert(realtorCircle.length === 5, "realtor circle adds 5 categories");
+    for (const expected of realtorCircle) {
+      const item = publicCategories.data.categories.find((row: { slug: string }) => row.slug === expected.slug) as {
+        name?: string;
+        providerNoun?: string;
+        clientNoun?: string;
+        rateLabel?: string;
+        ageGate?: boolean;
+        summary?: string;
+        active?: boolean;
+        subServices?: string[];
+        fields?: { key: string; type?: string; profile?: boolean; job?: boolean; options?: string[] }[];
+      } | undefined;
+      assert(live.includes(expected.slug), `${expected.slug} is in the live catalog`);
+      assert(item?.active === true, `${expected.slug} is active on /api/categories`);
+      assert(
+        item?.name === expected.name &&
+          item?.providerNoun === expected.providerNoun &&
+          item?.clientNoun === expected.clientNoun &&
+          item?.rateLabel === expected.rateLabel,
+        `${expected.slug} copy`,
+      );
+      assert(item?.ageGate === false && Boolean(item?.summary), `${expected.slug} is an adult-optional trade with a summary`);
+      assert(!/deposit|down[- ]payment|card[- ]hold|upfront/i.test(`${item?.name} ${item?.summary}`), `${expected.slug} copy stays off payment collection`);
+      const keys = (item?.fields ?? []).map((field) => field.key);
+      assert(expected.fields.every((key) => keys.includes(key)), `${expected.slug} fields`);
+      const profileCount = (item?.fields ?? []).filter((field) => field.profile).length;
+      const jobCount = (item?.fields ?? []).filter((field) => field.job).length;
+      assert(profileCount >= 2 && profileCount <= 4 && jobCount >= 1 && jobCount <= 3, `${expected.slug} field counts`);
+      const select = (item?.fields ?? []).find((field) => field.key === expected.select.key);
+      assert(
+        select?.type === "select" &&
+          select.job === true &&
+          select.options?.length === expected.select.options.length &&
+          expected.select.options.every((option) => select.options?.includes(option)),
+        `${expected.slug} ${expected.select.key} choices`,
+      );
+      assert(
+        item?.subServices?.length === expected.subServices.length &&
+          expected.subServices.every((name) => item.subServices?.includes(name)),
+        `${expected.slug} specialties`,
+      );
+      assert(
+        summary.data.categories.find((row: { slug: string; feePercent: number; active: boolean }) => row.slug === expected.slug)?.feePercent === expected.feePercent &&
+          summary.data.categories.find((row: { slug: string; active: boolean }) => row.slug === expected.slug)?.active === true,
+        `${expected.slug} fee`,
+      );
+    }
+    const agentPro = await call("/api/auth/register", {
+      body: {
+        name: "Riley Agent",
+        email: "riley.agent@example.com",
+        password: "reliakin1",
+        role: "sitter",
+        category: "real-estate-agent",
+        subServices: ["Buyer representation", "Listing / selling"],
+        ...adult,
+      },
+    });
+    assert(agentPro.status === 201, `realtor signup uses the same register path ${agentPro.status} ${agentPro.data.error ?? ""}`);
+    const agentSaved = await call("/api/me/services", {
+      method: "PUT",
+      token: agentPro.data.token,
+      body: {
+        category: "real-estate-agent",
+        rateCents: 15000,
+        profile: { brokerage: "Harbor Realty", licenseNumber: "SL123", serviceAreas: "Ocala" },
+        subServices: ["Buyer representation"],
+      },
+    });
+    assert(agentSaved.status === 200, `realtor profile save ${agentSaved.status} ${agentSaved.data.error ?? ""}`);
+    assert(
+      agentSaved.data.services[0]?.category === "real-estate-agent" &&
+        agentSaved.data.services[0]?.rateLabel === "consultation" &&
+        agentSaved.data.services[0]?.profile?.brokerage === "Harbor Realty",
+      "realtor profile uses the shared service desk",
+    );
+    const agentSearch = await call("/api/search?scope=out&category=real-estate-agent", { token: chris });
+    assert(agentSearch.data.rateLabel === "consultation", "search rate label follows the catalog");
+    assert(
+      (agentSearch.data.sitters as { id: string }[]).some((row) => row.id === agentPro.data.user.id),
+      "the same search lists a realtor",
+    );
+    const agentJob = await call("/api/clubs/club_east/jobs", {
+      token: chris,
+      body: {
+        date: "2027-02-02",
+        startTime: "10:00",
+        endTime: "11:00",
+        hourlyRateCents: 15000,
+        category: "real-estate-agent",
+        details: { transactionType: "Buying" },
+        specialties: ["Buyer representation"],
+      },
+    });
+    assert(agentJob.status === 201 && agentJob.data.booking.category === "real-estate-agent", `realtor job ${agentJob.status} ${agentJob.data.error ?? ""}`);
+    assert(agentJob.data.booking.details.transactionType === "Buying", "realtor job keeps the transaction type");
+    const badTransaction = await call("/api/clubs/club_east/jobs", {
+      token: chris,
+      body: {
+        date: "2027-02-03",
+        startTime: "10:00",
+        endTime: "11:00",
+        hourlyRateCents: 15000,
+        category: "real-estate-agent",
+        details: { transactionType: "Renting" },
+      },
+    });
+    assert(badTransaction.status === 400, "realtor jobs use the same field checks");
     const sitterPost = await call("/api/clubs/club_east/jobs", { token: sarah, body: {} });
     assert(sitterPost.status === 403, "sitter cannot post a job");
     assert(sitterPost.data.error === "Only clients in this circle can post a job.", "job error says circle");
