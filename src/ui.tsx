@@ -193,3 +193,94 @@ export function Splash() {
 export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
+
+
+export type NavIconName = "home" | "search" | "jobs" | "inbox" | "profile" | "hours" | "admin";
+
+export function NavIcon({ name }: { name: NavIconName }) {
+  const props = {
+    className: "nav-icon",
+    width: 20,
+    height: 20,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.9,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  switch (name) {
+    case "home":
+      return (
+        <svg {...props}>
+          <path d="M3 10.5 12 3l9 7.5" />
+          <path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5" />
+        </svg>
+      );
+    case "search":
+      return (
+        <svg {...props}>
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+      );
+    case "jobs":
+      return (
+        <svg {...props}>
+          <rect x="3" y="5" width="18" height="16" rx="2.5" />
+          <path d="M8 3v4M16 3v4M3 10h18" />
+        </svg>
+      );
+    case "inbox":
+      return (
+        <svg {...props}>
+          <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.5 8.5 0 0 1 21 11.5Z" />
+        </svg>
+      );
+    case "hours":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3.5 2" />
+        </svg>
+      );
+    case "admin":
+      return (
+        <svg {...props}>
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+        </svg>
+      );
+    case "profile":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+        </svg>
+      );
+  }
+}
+
+export function PrivacyPromise({ variant = "banner" }: { variant?: "banner" | "compact" }) {
+  return (
+    <aside
+      className={variant === "banner" ? "privacy-promise privacy-promise-banner" : "privacy-promise privacy-promise-compact"}
+      data-testid="privacy-promise"
+      aria-label="Privacy promise"
+    >
+      <span className="privacy-shield" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 2.5 4.5 5.5v6c0 5.1 3.2 9.2 7.5 10.5 4.3-1.3 7.5-5.4 7.5-10.5v-6L12 2.5Z" />
+          <path d="m8.8 12.2 2.2 2.2 4.4-4.6" />
+        </svg>
+      </span>
+      <span className="privacy-copy">
+        <strong>Your privacy comes first.</strong>{" "}
+        <span>CircleWorthy never sells anyone&apos;s information to anyone.</span>
+      </span>
+    </aside>
+  );
+}

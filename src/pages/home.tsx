@@ -7,7 +7,7 @@ import type { Booking, User } from "../types";
 import { formatDate, formatTime, isoOffset, statusLabel } from "../format";
 import { isCareCategory } from "../../shared/care";
 import { chargeLabel } from "../../shared/price";
-import { Avatar, StatusPill, messageOf, useTitle } from "../ui";
+import { Avatar, PrivacyPromise, StatusPill, messageOf, useTitle } from "../ui";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
@@ -38,6 +38,9 @@ export function Home() {
   useTitle();
   const { user, children } = useAuth();
   const [data, setData] = useState<HomeData | null>(null);
+  const [nudgeDismissed, setNudgeDismissed] = useState(() => {
+    try { return sessionStorage.getItem("cw.nudge.dismissed") === "1"; } catch { return false; }
+  });
   useEffect(() => {
     api<HomeData>("/api/home").then(setData).catch(() => setData(null));
   }, []);
@@ -58,15 +61,54 @@ export function Home() {
     !user.priceMinCents &&
     !user.priceMaxCents;
 
+  const primaryClub = (data?.clubs ?? []).find((club) => club.kind !== "business" && club.kind !== "agents") ?? data?.clubs?.[0] ?? null;
+  const dismissNudge = () => {
+    setNudgeDismissed(true);
+    try { sessionStorage.setItem("cw.nudge.dismissed", "1"); } catch { /* ignore */ }
+  };
+
   return (
     <div className="stack-lg" data-testid={provider ? "provider-home" : "client-home"}>
-      <header className="page-head">
-        <h1>Hello, {user.name.split(" ")[0]}</h1>
-        <p className="muted">{provider ? brand.tagline : "The people you know, passing along the pros they trust."}</p>
+      <header className="page-head page-head-home">
+        <div>
+          <h1>Hello, {user.name.split(" ")[0]}</h1>
+          <p className="muted">{provider ? brand.tagline : "The people you know, passing along the pros they trust."}</p>
+        </div>
+        {!provider && primaryClub && (
+          <Link className="btn btn-primary invite-hero-btn" to={`/clubs/${primaryClub.id}/invite`} data-testid="invite-to-circle-cta">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <line x1="19" y1="8" x2="19" y2="14" />
+              <line x1="16" y1="11" x2="22" y2="11" />
+            </svg>
+            <span>Invite someone to my circle</span>
+          </Link>
+        )}
       </header>
+      <PrivacyPromise variant="banner" />
+      {!nudgeDismissed && missingProfile && (
+        <div className="nudge-bar" data-testid="profile-nudge">
+          <span>Complete your profile (phone, address, kids) for faster job sheets. <Link to="/profile">Edit profile</Link></span>
+          <button type="button" className="nudge-dismiss" aria-label="Dismiss profile reminder" onClick={dismissNudge}>×</button>
+        </div>
+      )}
+      {!nudgeDismissed && missingSitter && (
+        <div className="nudge-bar" data-testid="profile-nudge">
+          <span>Add your pricing and hours so people can request you. <Link to="/profile">Edit profile</Link></span>
+          <button type="button" className="nudge-dismiss" aria-label="Dismiss profile reminder" onClick={dismissNudge}>×</button>
+        </div>
+      )}
+      <div className="home-grid">
+      <div className="home-main stack-lg">
       {data && (
         <section className="stack">
-          <h2>My circles</h2>
+          <div className="spread">
+            <h2>My circles</h2>
+            {!provider && primaryClub && (
+              <Link className="small-link" to={`/clubs/${primaryClub.id}/invite`}>Invite someone</Link>
+            )}
+          </div>
           <CircleCluster
             circles={data.clubs}
             overlaps={provider ? [] : (data.overlaps ?? [])}
@@ -85,17 +127,9 @@ export function Home() {
         </section>
       )}
       {!provider && <CircleFeed clubs={data?.clubs ?? []} items={data?.feed ?? []} onPosted={() => api<HomeData>("/api/home").then(setData)} />}
+      </div>
+      <div className="home-side stack-lg">
       {user.role === "parent" && <Link className="btn btn-clay btn-block" to="/book">Book someone</Link>}
-      {missingProfile && (
-        <div className="banner">
-          Add your phone, address, and kids so a job sheet can include allergies and bedtime. <Link to="/profile">Edit profile</Link>
-        </div>
-      )}
-      {missingSitter && (
-        <div className="banner">
-          Add how you charge, and your hours, so people can request you. <Link to="/profile">Edit profile</Link>
-        </div>
-      )}
       {provider ? (
         <section className="stack">
           <h2>Do this next</h2>
@@ -176,6 +210,8 @@ export function Home() {
           <Recent activity={data?.activity ?? []} />
         </>
       )}
+      </div>
+      </div>
     </div>
   );
 }
@@ -192,41 +228,48 @@ function ClubList({ clubs, provider = false }: { clubs: ClubSummary[]; provider?
         const customers = club.customersServedCount;
         const people = `${club.memberCount ?? 0} ${(club.memberCount ?? 0) === 1 ? "person" : "people"}`;
         return (
-        <Link key={club.id} className="card-link" to={`/clubs/${club.id}`} data-testid="circle-row" data-circle={club.id} data-color={tone.stroke} data-unread={club.unreadCount ?? 0} style={{ boxShadow: `inset 4px 0 0 ${tone.stroke}` }}>
-          <span className="tone-dot" style={{ background: tone.stroke }} aria-hidden="true" />
-          <span>
-            <strong>{club.name}</strong>
-            <span className="muted small">
-              {provider
-                ? club.memberCount == null
-                  ? club.businessName || "Business network"
-                  : people
-                : club.kind === "business" || club.kind === "agents"
-                ? `${club.businessName || "Business network"} · ${club.sitterCount} ${club.sitterCount === 1 ? "pro" : "pros"}`
-                : `${club.categoryName} · ${people} · ${club.sitterCount} ${club.sitterCount === 1 ? "pro" : "pros"}`}
+        <div key={club.id} className="circle-row-wrap" style={{ boxShadow: `inset 4px 0 0 ${tone.stroke}` }}>
+          <Link className="card-link circle-row-main" to={`/clubs/${club.id}`} data-testid="circle-row" data-circle={club.id} data-color={tone.stroke} data-unread={club.unreadCount ?? 0}>
+            <span className="tone-dot" style={{ background: tone.stroke }} aria-hidden="true" />
+            <span>
+              <strong>{club.name}</strong>
+              <span className="muted small">
+                {provider
+                  ? club.memberCount == null
+                    ? club.businessName || "Business network"
+                    : people
+                  : club.kind === "business" || club.kind === "agents"
+                  ? `${club.businessName || "Business network"} · ${club.sitterCount} ${club.sitterCount === 1 ? "pro" : "pros"}`
+                  : `${club.categoryName} · ${people} · ${club.sitterCount} ${club.sitterCount === 1 ? "pro" : "pros"}`}
+              </span>
             </span>
-          </span>
-          {typeof customers === "number" && (
-            <span
-              className="customer-pill"
-              data-testid="customer-card"
-              data-circle={club.id}
-              aria-label={customers === 1 ? "1 customer" : `${customers} customers`}
-            >
-              {customers}
-            </span>
+            {typeof customers === "number" && (
+              <span
+                className="customer-pill"
+                data-testid="customer-card"
+                data-circle={club.id}
+                aria-label={customers === 1 ? "1 customer" : `${customers} customers`}
+              >
+                {customers}
+              </span>
+            )}
+            {(club.unreadCount ?? 0) > 0 && (
+              <span className="unread-pill" data-testid="unread-card" data-circle={club.id} aria-label={`${club.unreadCount} new`}>
+                {(club.unreadCount ?? 0) > 9 ? "9+" : club.unreadCount}
+              </span>
+            )}
+          </Link>
+          {!provider && (
+            <Link className="circle-invite-pill" to={`/clubs/${club.id}/invite`} data-testid={`invite-circle-${club.id}`}>
+              Invite
+            </Link>
           )}
-          {(club.unreadCount ?? 0) > 0 && (
-            <span className="unread-pill" data-testid="unread-card" data-circle={club.id} aria-label={`${club.unreadCount} new`}>
-              {(club.unreadCount ?? 0) > 9 ? "9+" : club.unreadCount}
-            </span>
-          )}
-        </Link>
+        </div>
         );
       })}
       {clubs.length === 0 && (
         <div className="card empty-state stack">
-          <p>{provider ? "When a member invites you, the circle shows up here." : "Your circle is quiet — invite someone you know"}</p>
+          <p>{provider ? "When a member invites you, the circle shows up here." : "Start your first circle to share and discover trusted pros with people you know."}</p>
           {!provider && <Link className="btn btn-clay btn-block" to="/clubs/new">Start a circle</Link>}
         </div>
       )}

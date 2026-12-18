@@ -79,11 +79,28 @@ export function JobsPage() {
         </section>
       )}
       {empty && (
-        <div className="card empty-state stack">
-          <p>{user?.role === "sitter" ? "No jobs need you yet." : "Your circle is quiet — invite someone you know"}</p>
-          {user?.role === "parent" && <Link className="btn btn-clay btn-block" to="/book">Book someone</Link>}
-          {user?.role === "parent" && <Link className="btn btn-ghost btn-block" to="/clubs/new">Start a circle</Link>}
-          {user?.role === "parent" && <Link className="btn btn-ghost btn-block" to={inviteTo}>Invite a friend</Link>}
+        <div className="card empty-state empty-state-rich stack">
+          <span className="empty-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="5" width="18" height="16" rx="2.5" />
+              <path d="M8 3v4M16 3v4M3 10h18" />
+            </svg>
+          </span>
+          <h2>{user?.role === "sitter" ? "No bookings yet" : "No bookings yet"}</h2>
+          <p className="muted">
+            {user?.role === "sitter"
+              ? "When a circle member requests you or posts a job, it will appear here."
+              : "Book a trusted pro from your circles to keep schedules, notes, and messages in one place."}
+          </p>
+          {user?.role === "parent" && (
+            <div className="empty-actions">
+              <Link className="btn btn-primary" to="/book">Book a pro</Link>
+              <div className="empty-secondary-row">
+                <Link className="btn btn-ghost" to="/search">Browse pros</Link>
+                <Link className="btn btn-ghost" to={inviteTo}>Invite to circle</Link>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

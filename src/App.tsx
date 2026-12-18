@@ -14,7 +14,7 @@ import { SharePage, StartPage } from "./pages/public";
 import { BookPage } from "./pages/book";
 import { HelpPage, Walkthrough } from "./pages/tour";
 import { ServiceAreaPage } from "./pages/area";
-import { BrandLockup, Splash } from "./ui";
+import { BrandLockup, NavIcon, Splash, type NavIconName } from "./ui";
 
 function ScrollTop() {
   const { pathname } = useLocation();
@@ -45,26 +45,26 @@ function Protected() {
   const { user, booting } = useAuth();
   if (booting) return <Splash />;
   if (!user) return <Navigate to="/" replace />;
-  const items =
+  const items: [string, string, NavIconName][] =
     user.role === "admin"
       ? [
-          ["/admin", "Overview"],
-          ["/profile", "You"],
+          ["/admin", "Overview", "admin"],
+          ["/profile", "You", "profile"],
         ]
       : user.role === "sitter"
         ? [
-            ["/home", "Home"],
-            ["/bookings", "Jobs"],
-            ["/inbox", "Inbox"],
-            ["/availability", "Hours"],
-            ["/profile", "You"],
+            ["/home", "Home", "home"],
+            ["/bookings", "Jobs", "jobs"],
+            ["/inbox", "Inbox", "inbox"],
+            ["/availability", "Hours", "hours"],
+            ["/profile", "You", "profile"],
           ]
         : [
-            ["/home", "Home"],
-            ["/search", "Search"],
-            ["/bookings", "Jobs"],
-            ["/inbox", "Inbox"],
-            ["/profile", "You"],
+            ["/home", "Home", "home"],
+            ["/search", "Search", "search"],
+            ["/bookings", "Jobs", "jobs"],
+            ["/inbox", "Inbox", "inbox"],
+            ["/profile", "You", "profile"],
           ];
   return (
     <div className="shell">
@@ -72,9 +72,10 @@ function Protected() {
         <div className="brand-side">
           <BrandLockup size={36} tagline />
         </div>
-        {items.map(([to, label]) => (
+        {items.map(([to, label, icon]) => (
           <NavLink key={to} to={to} className={({ isActive }) => (isActive ? "active" : undefined)}>
-            {label}
+            <NavIcon name={icon} />
+            <span>{label}</span>
           </NavLink>
         ))}
       </nav>

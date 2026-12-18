@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { BrandLockup } from "../ui";
+import { BrandLockup, PrivacyPromise } from "../ui";
 import { useAuth } from "../auth";
 import type { ClubSummary } from "../types";
 
@@ -74,6 +74,7 @@ export function Walkthrough({ onClose }: { onClose?: () => void }) {
         <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => finish(false)}>Skip</button>
       </div>
       <p className="kicker">How it works</p>
+      <PrivacyPromise variant="compact" />
       <div
         className="tour-track"
         ref={track}

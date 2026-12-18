@@ -445,7 +445,7 @@ export function ClubHome() {
     <div className="stack-lg" data-testid={agents ? "agent-view" : business && data.isAdmin ? "owner-club" : "club-home"}>
       <header className="page-head circle-head" style={{ borderTopColor: headingTone.stroke }} data-testid="club-head" data-color={circleColorKey(data.club.id, data.club.color)}>
         <Link className="back" to="/home">Home</Link>
-        <p className="kicker">{data.club.categoryName} · {data.club.city}</p>
+        <p className="kicker">{[data.club.categoryName, data.club.city].filter(Boolean).join(" · ")}</p>
         <h1 className="circle-title">
           <span
             className="circle-title-mark"
@@ -488,7 +488,7 @@ export function ClubHome() {
           <Link to="/book">Book someone</Link>
           <Link to={`/clubs/${id}/schedule`}>Circle schedule</Link>
           <button type="button" onClick={() => document.getElementById("post-body")?.focus()}>Ask my circle</button>
-          <Link to={`/clubs/${id}/invite`}>Share your circle</Link>
+          <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>
           {showRoster ? (
             <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
           ) : (
@@ -498,7 +498,7 @@ export function ClubHome() {
       ) : parent && privateClub ? (
         <div className="action-grid">
           <Link to="/book">Book a pro</Link>
-          {data.isAdmin && <Link to={`/clubs/${id}/invite`}>Share your circle</Link>}
+          {data.isAdmin && <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>}
           {canInvitePro && <button type="button" onClick={() => setInviteOpen(true)}>Invite a pro</button>}
           {showRoster && (
             <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>

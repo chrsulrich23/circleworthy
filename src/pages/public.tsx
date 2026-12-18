@@ -9,7 +9,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import type { Role } from "../types";
 import { SpecialtyPicker } from "../specialties";
-import { Avatar, BrandLockup, ErrorNote, Splash, messageOf, useTitle } from "../ui";
+import { Avatar, BrandLockup, ErrorNote, Splash, messageOf, useTitle , PrivacyPromise } from "../ui";
 
 export function Welcome() {
   useTitle();
@@ -98,6 +98,7 @@ export function Welcome() {
           <button className="btn btn-ghost btn-block" type="button" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already a member? Sign in</button>
           <button className="btn-text" type="button" onClick={() => setPanel(panel === "code" ? "none" : "code")}>Have an invite code?</button>
         </div>
+        <PrivacyPromise variant="compact" />
         {panel === "code" && (
           <form className="stack" onSubmit={lookupCode} style={{ marginTop: 12 }}>
             <label className="field">
@@ -622,7 +623,7 @@ export function InviteAccept() {
             </p>
             {invite.serviceName && <p>Trade: {invite.serviceName}</p>}
             {invite.note && <p className="notice">{invite.inviterName}: {invite.note}</p>}
-            <p>{invite.memberCount ?? 0} members · {invite.providerCount ?? 0} trusted pros</p>
+            <p className="invite-stats">{invite.memberCount ?? 0} {(invite.memberCount ?? 0) === 1 ? "member" : "members"} · {invite.providerCount ?? 0} {(invite.providerCount ?? 0) === 1 ? "trusted pro" : "trusted pros"}</p>
             {invite.businessName && <p className="notice">Recommended by {invite.businessName}</p>}
             <p className="small muted">
               {invite.joinPolicy === "approval" ? "The owner approves each request." : "Anyone with this link joins when they accept."}
@@ -671,6 +672,7 @@ export function InviteAccept() {
           </form>
         )}
         <ErrorNote error={error} />
+        <PrivacyPromise variant="compact" />
       </div>
     </div>
   );

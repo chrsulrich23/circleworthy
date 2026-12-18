@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { demoAccounts, demoPassword } from "../../shared/demo";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -21,7 +21,7 @@ import { CircleCrop } from "../crop";
 import { resizePhoto } from "../photo";
 import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
-import { Avatar, ErrorNote, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
+import { Avatar, ErrorNote, PrivacyPromise, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
 
 type SitterCard = User & {
   inMyClubs: boolean;
@@ -90,17 +90,21 @@ export function SearchPage() {
         </div>
         <p className="muted">People your circles already trust, or someone just outside them.</p>
       </header>
-      <label className="field">
-        <span>Name, company, or specialty</span>
-        <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Mold, radon, boarding" />
-      </label>
-      <label className="field">
-        <span>Service</span>
-        <select value={category} onChange={(event) => { setCategory(event.target.value); setSpecialty(""); }}>
-          <option value="all">Any service</option>
-          {byName(categories).map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
-        </select>
-      </label>
+      <div className="card search-bar-card">
+        <div className="search-bar-grid">
+          <label className="field">
+            <span>Name, company, or specialty</span>
+            <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Mold, radon, boarding" />
+          </label>
+          <label className="field">
+            <span>Service</span>
+            <select value={category} onChange={(event) => { setCategory(event.target.value); setSpecialty(""); }}>
+              <option value="all">Any service</option>
+              {byName(categories).map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
+            </select>
+          </label>
+        </div>
+      </div>
       {category !== "all" && (categories.find((item) => item.slug === category)?.subServices ?? []).length > 0 && (
         <div className="chips scroll" data-testid="specialty-filters">
           {(categories.find((item) => item.slug === category)?.subServices ?? []).map((name) => (
@@ -212,6 +216,7 @@ type SitterPayload = {
 
 export function SitterPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const { user, children, refresh } = useAuth();
   const [data, setData] = useState<SitterPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -288,7 +293,16 @@ export function SitterPage() {
   const sitter = data.sitter;
   return (
     <div className="stack-lg" data-testid="sitter-profile">
-      <Link className="back" to="/search">Search</Link>
+      <button
+        type="button"
+        className="back back-btn"
+        onClick={() => {
+          if (window.history.length > 1) navigate(-1);
+          else navigate("/search");
+        }}
+      >
+        Back
+      </button>
       <div className="row" style={{ alignItems: "flex-start", borderLeft: `4px solid ${ratingTier(sitter).color}`, paddingLeft: 12 }}>
         <Avatar name={sitter.name} src={sitter.photoUrl} size={72} ring={ratingTier(sitter).color} />
         <div style={{ minWidth: 0 }}>
@@ -912,6 +926,7 @@ export function ProfilePage() {
           <ProviderDesk />
         </details>
       )}
+      <PrivacyPromise variant="compact" />
       <DeleteAccount />
       {user.role === "parent" && (
         <section className="stack">
