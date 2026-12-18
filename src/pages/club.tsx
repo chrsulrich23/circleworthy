@@ -1316,6 +1316,15 @@ export function CreateClub() {
           ))}
         </select>
       </label>
+      {category === "business" ? (
+        <p className="notice small" data-testid="setup-privacy-note" aria-live="polite">
+          <strong>Privacy: Member list privacy starts ON.</strong> Customers and members won't see who else is in this circle — only you, as the admin, see the full list. You can turn Member list privacy on or off anytime on the circle page, and any member can always hide their own profile.
+        </p>
+      ) : (
+        <p className="notice small" data-testid="setup-privacy-note" aria-live="polite">
+          <strong>Privacy: Member list privacy starts OFF.</strong> Members can see who's in the circle and who vouched for each pro. As admin, you can turn Member list privacy ON anytime on the circle page, and any member can hide their own profile in this circle.
+        </p>
+      )}
       <div className="stack">
         <span>Circle color</span>
         <ColorSwatches value={color} onChange={setColor} />

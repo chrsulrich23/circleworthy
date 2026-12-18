@@ -1041,6 +1041,8 @@ app.post("/api/clubs", requireAuth, h((req, res) => {
     if (/FOREIGN KEY/i.test(message)) throw new HttpError(400, "Pick who this circle is for.");
     throw error;
   }
+  // Business Network circles start with the member list private, matching business/agent circles.
+  if (group.slug === "business") run("UPDATE clubs SET hide_members = 1 WHERE id = ?", [id]);
   run("INSERT INTO club_members (id, club_id, user_id, is_admin, created_at) VALUES (?, ?, ?, 1, ?)", [
     uid("mem"),
     id,
