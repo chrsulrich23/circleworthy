@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { circleColorKey, circleTone } from "../shared/circle-color";
-import { TopProBadge } from "./ui";
+import { circleAreaLabel } from "../shared/circle-area";
+import { AreaBadge, TopProBadge } from "./ui";
 
 export type ClusterPro = {
   id: string;
@@ -17,6 +18,8 @@ export type ClusterCircle = {
   memberCount: number | null;
   sitterCount: number;
   color?: string | null;
+  area?: string | null;
+  city?: string | null;
   pros?: ClusterPro[];
   unreadCount?: number;
   customersServedCount?: number;
@@ -545,6 +548,7 @@ export function CircleCluster({
                 <strong>{preview.name}</strong>
                 <Link className="btn btn-primary" to={`/clubs/${preview.id}`} data-testid="open-circle">Open circle</Link>
               </div>
+              <AreaBadge area={circleAreaLabel(preview.area, preview.city)} />
               <div className="circle-preview-list">
                 {(preview.pros ?? []).map((pro) => <ProLine key={pro.id} pro={pro} />)}
                 {(preview.pros ?? []).length === 0 && <p className="muted">No pros in this circle yet.</p>}
@@ -620,6 +624,7 @@ export function CircleCluster({
               >
                 <span className="tone-dot" style={{ background: tone.stroke }} />
                 {circle.name}
+                {circleAreaLabel(circle.area, circle.city) ? ` · ${circleAreaLabel(circle.area, circle.city)}` : ""}
               </Link>
             );
           })}

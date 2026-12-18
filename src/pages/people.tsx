@@ -55,11 +55,17 @@ export function SearchPage() {
   const [rateLabel, setRateLabel] = useState("hour");
   const [categories, setCategories] = useState<{ slug: string; name: string; subServices?: string[] }[]>([]);
   const [sitters, setSitters] = useState<SitterCard[]>([]);
+  const [circles, setCircles] = useState<ClubSummary[]>([]);
+  const [clubId, setClubId] = useState(params.get("club") || "");
+  const [circleArea, setCircleArea] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api<{ categories: { slug: string; name: string; active: boolean; subServices?: string[] }[] }>("/api/categories")
       .then((data) => setCategories(data.categories.filter((item) => item.active)))
+      .catch(() => undefined);
+    api<{ clubs: ClubSummary[] }>("/api/clubs")
+      .then((data) => setCircles(data.clubs))
       .catch(() => undefined);
   }, []);
 
@@ -75,13 +81,15 @@ export function SearchPage() {
     if (pets) query.set("pets", "1");
     if (minKids) query.set("minKids", minKids);
     if (date) query.set("date", date);
-    api<{ sitters: SitterCard[]; rateLabel?: string }>(`/api/search?${query}`)
+    if (clubId) query.set("clubId", clubId);
+    api<{ sitters: SitterCard[]; rateLabel?: string; area?: string | null }>(`/api/search?${query}`)
       .then((data) => {
         setSitters(data.sitters);
         setRateLabel(data.rateLabel || "hour");
+        setCircleArea(data.area ?? null);
       })
       .catch((err) => setError(messageOf(err)));
-  }, [scope, q, specialty, maxRate, minRating, cpr, firstAid, transport, pets, minKids, date, category, refresh]);
+  }, [scope, q, specialty, maxRate, minRating, cpr, firstAid, transport, pets, minKids, date, category, clubId, refresh]);
 
   return (
     <div className="stack-lg">
@@ -91,7 +99,33 @@ export function SearchPage() {
           <Link className="btn btn-clay" to="/book">Book</Link>
         </div>
         <p className="muted">People your circles already trust, or someone just outside them.</p>
+        {circleArea && <p className="small muted" data-testid="search-circle-area">Showing pros for {circleArea}.</p>}
       </header>
+      {circles.length > 0 && (
+        <label className="field" data-testid="search-circle-switcher">
+          <span>Circle</span>
+          <select
+            value={clubId}
+            onChange={(event) => {
+              const next = event.target.value;
+              setClubId(next);
+              setParams((current) => {
+                const copy = new URLSearchParams(current);
+                if (next) copy.set("club", next);
+                else copy.delete("club");
+                return copy;
+              });
+            }}
+          >
+            <option value="">All my circles</option>
+            {circles.map((club) => (
+              <option key={club.id} value={club.id}>
+                {club.name}{club.area || club.city ? ` · ${club.area || club.city}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="card search-bar-card">
         <div className="search-bar-grid">
           <label className="field">
@@ -180,8 +214,8 @@ export function SearchPage() {
               {scope === "out" && (sitter.circleCount ?? 0) >= 1 && (
                 <span className="pill pill-trust">Trusted by {sitter.circleCount} {sitter.circleCount === 1 ? "circle" : "circles"}</span>
               )}
-              {sitter.coverage === "in" && <span className="pill pill-neutral">Serves your area</span>}
-              {sitter.coverage === "out" && <span className="small muted" style={{ display: "block" }}>Outside their listed area</span>}
+              {sitter.coverage === "in" && <span className="pill pill-neutral">{clubId ? "Serves this circle's area" : "Serves your area"}</span>}
+              {sitter.coverage === "out" && <span className="small muted" style={{ display: "block" }}>{clubId ? "Outside this circle's Area / City" : "Outside their listed area"}</span>}
             </span>
             </Link>
             <SocialLinks facebookUrl={sitter.facebookUrl} instagramUrl={sitter.instagramUrl} />

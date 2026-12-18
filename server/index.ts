@@ -4,6 +4,13 @@ import { randomBytes } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import { coverageFor, parseServiceArea, storedArea, suggestedCities, suggestedCounties, areaLine } from "../shared/area.ts";
+import {
+  cityFromArea,
+  coverageForCircleArea,
+  coverageRank,
+  parseCircleArea,
+  suggestedCircleAreas,
+} from "../shared/circle-area.ts";
 import { ageInYears } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
 import { categoryBySlug, cleanSubServices } from "../shared/catalog.ts";
@@ -521,6 +528,10 @@ app.get("/api/service-area/options", (_req, res) => {
   res.json({ counties: suggestedCounties, cities: suggestedCities });
 });
 
+app.get("/api/circle-area/options", (_req, res) => {
+  res.json({ areas: suggestedCircleAreas });
+});
+
 app.put("/api/me/service-area", requireAuth, h((req, res) => {
   const user = me(req);
   if (user.role !== "sitter") throw new HttpError(403, "Service areas are for providers.");
@@ -1033,31 +1044,45 @@ app.post("/api/clubs", requireAuth, h((req, res) => {
   const body = bodyOf(req);
   const name = requiredText(body.name, "Circle name", 80);
   const description = optionalText(body.description, 280);
-  const requested = optionalText(body.category, 40) || "friends";
+  const context = optionalText(body.context, 40);
+  const requested = context === "agents" ? "agents" : optionalText(body.category, 40) || "friends";
   const group = circleGroup(requested);
   if (!group) throw new HttpError(400, "Pick who this circle is for.");
   const id = uid("club");
   const ts = now();
   const color = "color" in body && String(body.color ?? "").trim() ? String(body.color).trim() : null;
   if (color && !isCircleColor(color)) throw new HttpError(400, "Pick a circle color.");
+  let area: string | null;
   try {
-    run("INSERT INTO clubs (id, name, description, category, city, created_by, created_at, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
-      id,
-      name,
-      description,
-      group.slug,
-      user.city,
-      user.id,
-      ts,
-      color,
-    ]);
+    area = parseCircleArea(body.area ?? body.city, user.city ? `${user.city}${user.state ? `, ${user.state}` : ""}` : null);
+  } catch (error) {
+    throw new HttpError(400, error instanceof Error ? error.message : "Name the Area / City this circle covers.");
+  }
+  const city = cityFromArea(area) || user.city;
+  const agents = group.slug === "agents";
+  try {
+    run(
+      "INSERT INTO clubs (id, name, description, category, city, area, created_by, created_at, color, kind, join_policy, invite_policy, hide_members) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?)",
+      [
+        id,
+        name,
+        description,
+        group.slug,
+        city,
+        area,
+        user.id,
+        ts,
+        color,
+        agents ? "agents" : "friends",
+        agents ? "owners" : "members",
+        agents || group.slug === "business" ? 1 : 0,
+      ],
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (/FOREIGN KEY/i.test(message)) throw new HttpError(400, "Pick who this circle is for.");
     throw error;
   }
-  // Business Network circles start with the member list private, matching business/agent circles.
-  if (group.slug === "business") run("UPDATE clubs SET hide_members = 1 WHERE id = ?", [id]);
   run("INSERT INTO club_members (id, club_id, user_id, is_admin, created_at) VALUES (?, ?, ?, 1, ?)", [
     uid("mem"),
     id,
@@ -1070,11 +1095,12 @@ app.post("/api/clubs", requireAuth, h((req, res) => {
     description: description ?? "",
     category: group.slug,
     categoryName: group.name,
-    city: user.city,
-    kind: "friends" as const,
+    city,
+    area,
+    kind: agents ? ("agents" as const) : ("friends" as const),
     businessName: null,
     joinPolicy: "auto" as const,
-    invitePolicy: "members" as const,
+    invitePolicy: agents ? ("owners" as const) : ("members" as const),
     isAdmin: true,
     memberCount: 1,
     sitterCount: 0,
@@ -1091,6 +1117,7 @@ function loadClub(id: string) {
     description: string | null;
     category: string;
     city: string | null;
+    area: string | null;
     created_by: string;
     created_at: string;
     kind: string | null;
@@ -1410,6 +1437,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       priceMaxCents: row.price_max_cents,
     }),
     areaLine: areaLine(storedArea(row.service_area_json)),
+    coverage: coverageForCircleArea(storedArea(row.service_area_json), club.area || club.city),
     note: parentViewer && !hiddenPeople ? row.note : null,
     addedByMe: row.added_by === user.id,
     recommendedBy,
@@ -1437,7 +1465,9 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
   };
   });
   const hidden = providers.filter((provider) => hiddenIds.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name }));
-  const visibleProviders = providers.filter((provider) => !hiddenIds.has(provider.id));
+  const visibleProviders = providers
+    .filter((provider) => !hiddenIds.has(provider.id))
+    .sort((a, b) => coverageRank(a.coverage) - coverageRank(b.coverage) || a.name.localeCompare(b.name));
   const postRows = parentViewer && !privateClub(club.kind)
     ? all<{
         id: string;
@@ -1578,6 +1608,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       category: club.category,
       categoryName,
       city: club.city,
+      area: club.area || club.city,
       createdAt: club.created_at,
       kind: agents ? "agents" : business ? "business" : "friends",
       businessName: providerSource.business_name || club.business_name,
@@ -2122,12 +2153,24 @@ app.patch("/api/clubs/:id", requireAuth, h((req, res) => {
     if (!isCircleColor(color)) throw new HttpError(400, "Pick a circle color.");
     run("UPDATE clubs SET color = ? WHERE id = ?", [color, club.id]);
   }
+  if ("area" in body || "city" in body) {
+    let area: string | null;
+    try {
+      area = parseCircleArea(body.area ?? body.city);
+    } catch (error) {
+      throw new HttpError(400, error instanceof Error ? error.message : "Name the Area / City this circle covers.");
+    }
+    if (!area) throw new HttpError(400, "Name the Area / City this circle covers.");
+    run("UPDATE clubs SET area = ?, city = ? WHERE id = ?", [area, cityFromArea(area), club.id]);
+  }
   if (joinPolicy) run("UPDATE clubs SET join_policy = ? WHERE id = ?", [joinPolicy, club.id]);
   if (invitePolicy) run("UPDATE clubs SET invite_policy = ? WHERE id = ?", [invitePolicy, club.id]);
   const fresh = loadClub(club.id);
   res.json({
     ok: true,
     color: fresh.color || null,
+    area: fresh.area || fresh.city,
+    city: fresh.city,
     joinPolicy: joinPolicy ?? fresh.join_policy,
     invitePolicy: invitePolicy ?? fresh.invite_policy,
   });
@@ -2179,10 +2222,11 @@ app.get("/api/invites/:token", (req, res) => {
   const club = get<{
     name: string;
     city: string | null;
+    area: string | null;
     kind: string | null;
     business_name: string | null;
     join_policy: string | null;
-  }>("SELECT name, city, kind, business_name, join_policy FROM clubs WHERE id = ?", [invite.club_id]);
+  }>("SELECT name, city, area, kind, business_name, join_policy FROM clubs WHERE id = ?", [invite.club_id]);
   const inviter = get<{ name: string }>("SELECT name FROM users WHERE id = ?", [invite.created_by]);
   const memberCount = Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM club_members WHERE club_id = ?", [invite.club_id])?.n ?? 0);
   const providerCount = Number(
@@ -2194,6 +2238,7 @@ app.get("/api/invites/:token", (req, res) => {
     clubId: invite.club_id,
     clubName: club?.name ?? "a circle",
     city: club?.city ?? null,
+    area: club?.area || club?.city || null,
     kind: club?.kind === "agents" ? "agents" : club?.kind === "business" ? "business" : "friends",
     businessName: club?.business_name ?? null,
     invitedName: invite.invited_name,
@@ -2600,6 +2645,18 @@ app.get("/api/search", requireAuth, h((req, res) => {
   const user = me(req);
   if (user.role === "sitter") throw new HttpError(403, "Pros don't browse other pros.");
   const scope = req.query.scope === "out" ? "out" : "in";
+  const clubId = String(req.query.clubId ?? "").trim();
+  let circleArea: string | null = null;
+  let circleProviderIds: Set<string> | null = null;
+  if (clubId) {
+    const club = loadClub(clubId);
+    assertClubViewer(user, club.id);
+    circleArea = club.area || club.city;
+    const sourceId = club.kind === "agents" && club.parent_club_id ? club.parent_club_id : club.id;
+    circleProviderIds = new Set(
+      all<{ provider_id: string }>("SELECT provider_id FROM club_providers WHERE club_id = ?", [sourceId]).map((row) => row.provider_id),
+    );
+  }
   const q = String(req.query.q ?? "").trim();
   const maxRate = req.query.maxRateCents ? Number(req.query.maxRateCents) : -1;
   const minRating = req.query.minRating ? Number(req.query.minRating) : -1;
@@ -2781,18 +2838,19 @@ app.get("/api/search", requireAuth, h((req, res) => {
       user.id,
     ],
   );
-  const specialties = specialtiesOf(rows.map((row) => row.id));
+  const scopedRows = scope === "in" && circleProviderIds ? rows.filter((row) => circleProviderIds.has(row.id)) : rows;
+  const specialties = specialtiesOf(scopedRows.map((row) => row.id));
   const circleCount = new Map<string, number>();
-  if (rows.length) {
-    const marks = rows.map(() => "?").join(", ");
+  if (scopedRows.length) {
+    const marks = scopedRows.map(() => "?").join(", ");
     for (const row of all<{ provider_id: string; n: number }>(
       `SELECT provider_id, COUNT(*) AS n FROM club_providers WHERE provider_id IN (${marks}) GROUP BY provider_id`,
-      rows.map((row) => row.id),
+      scopedRows.map((row) => row.id),
     )) {
       circleCount.set(row.provider_id, Number(row.n));
     }
   }
-  const sitters = rows.map((row) => {
+  const sitters = scopedRows.map((row) => {
     const seen = viewerCircles(row.id, user.id);
     const trust = trustFor(row.id, user.id);
     return {
@@ -2804,7 +2862,9 @@ app.get("/api/search", requireAuth, h((req, res) => {
       otherCircleCount: seen.otherCircleCount,
       vouchedBy: trust.vouches[0]?.name ?? null,
       stillVouch: user.role === "parent" ? stillVouchState(user.id, row.id) : null,
-      coverage: coverageFor(storedArea(row.service_area_json), user),
+      coverage: circleArea
+        ? coverageForCircleArea(storedArea(row.service_area_json), circleArea)
+        : coverageFor(storedArea(row.service_area_json), user),
       trust: {
         friends: trust.friendsUsed.map((friend) => friend.name),
         vouches: trust.vouches.length,
@@ -2813,7 +2873,7 @@ app.get("/api/search", requireAuth, h((req, res) => {
   });
   const rank = { in: 0, unknown: 1, out: 2 } as const;
   sitters.sort((a, b) => rank[a.coverage] - rank[b.coverage] || a.name.localeCompare(b.name));
-  res.json({ sitters, scope, rateLabel: categoryBySlug(category)?.rateLabel ?? "hour" });
+  res.json({ sitters, scope, clubId: clubId || null, area: circleArea, rateLabel: categoryBySlug(category)?.rateLabel ?? "hour" });
 }));
 
 function checkInsFor(providerId: string, viewer: UserRow) {
@@ -3483,8 +3543,8 @@ app.get("/api/admin/summary", requireAdmin, (_req, res) => {
     verificationStatus: row.verification_status,
     createdAt: row.created_at,
   }));
-  const clubs = all<{ id: string; name: string; category: string; city: string | null; members: number; sitters: number }>(
-    `SELECT c.id, c.name, COALESCE(sc.name, c.category) AS category, c.city,
+  const clubs = all<{ id: string; name: string; category: string; city: string | null; area: string | null; members: number; sitters: number }>(
+    `SELECT c.id, c.name, COALESCE(sc.name, c.category) AS category, c.city, COALESCE(c.area, c.city) AS area,
             (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id) AS members,
             (SELECT COUNT(*) FROM club_providers p WHERE p.club_id = c.id) AS sitters
      FROM clubs c

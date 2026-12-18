@@ -264,6 +264,16 @@ export function NavIcon({ name }: { name: NavIconName }) {
   }
 }
 
+export function AreaBadge({ area, testId = "area-badge" }: { area?: string | null; testId?: string }) {
+  const label = area?.trim();
+  if (!label) return null;
+  return (
+    <span className="pill pill-neutral area-badge" data-testid={testId}>
+      {label}
+    </span>
+  );
+}
+
 export function PrivacyPromise({ variant = "banner" }: { variant?: "banner" | "compact" }) {
   return (
     <aside

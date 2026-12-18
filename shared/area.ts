@@ -149,13 +149,13 @@ export function areaLine(area: ServiceArea | null | undefined) {
 
 export function coverageFor(
   area: ServiceArea | null | undefined,
-  customer: { city?: string | null; zip?: string | null },
+  customer: { city?: string | null; zip?: string | null; county?: string | null },
 ): Coverage {
   if (!areaIsSet(area) || !area) return "unknown";
   const zip = normalizeZip(customer.zip);
   const located = zip ? byZip.get(zip) : undefined;
   const cities = [customer.city, located?.city].filter((name): name is string => !!name?.trim()).map(placeKey);
-  const counties = located ? [placeKey(located.county)] : [];
+  const counties = [customer.county, located?.county].filter((name): name is string => !!name?.trim()).map(placeKey);
   if (zip && area.zips.includes(zip)) return "in";
   if (cities.length && area.places.some((place) => place.kind === "city" && cities.includes(placeKey(place.name)))) return "in";
   if (counties.length && area.places.some((place) => place.kind === "county" && counties.includes(placeKey(place.name)))) return "in";

@@ -336,6 +336,8 @@ export function migrate() {
   ensureColumn("clubs", "business_name", "TEXT");
   ensureColumn("clubs", "parent_club_id", "TEXT");
   ensureColumn("clubs", "color", "TEXT");
+  ensureColumn("clubs", "area", "TEXT");
+  db.exec("UPDATE clubs SET area = city WHERE (area IS NULL OR area = '') AND city IS NOT NULL AND city != ''");
   ensureColumn("invites", "code", "TEXT");
   ensureColumn("invites", "revoked_at", "TEXT");
   ensureColumn("invites", "referrer_id", "TEXT");

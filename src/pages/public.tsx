@@ -10,7 +10,7 @@ import { useAuth } from "../auth";
 import type { Role } from "../types";
 import { SpecialtyPicker } from "../specialties";
 import { ResetDemoButton } from "../pro-demo";
-import { Avatar, BrandLockup, ErrorNote, Splash, messageOf, useTitle , PrivacyPromise } from "../ui";
+import { AreaBadge, Avatar, BrandLockup, ErrorNote, Splash, messageOf, useTitle, PrivacyPromise } from "../ui";
 
 export function Welcome() {
   useTitle();
@@ -531,6 +531,8 @@ type InviteInfo = {
   memberCount?: number;
   providerCount?: number;
   kind?: "friends" | "business" | "agents";
+  area?: string | null;
+  city?: string | null;
   businessName?: string | null;
   joinPolicy?: "auto" | "approval";
   code?: string | null;
@@ -618,6 +620,7 @@ export function InviteAccept() {
         <h1>{invite ? invite.clubName : "Invitation"}</h1>
         {invite && (
           <>
+            <AreaBadge area={invite.area || invite.city} />
             <p className="tagline">
               {invite.role === "sitter"
                 ? `You've been invited as a trusted pro to ${invite.clubName} by ${invite.inviterName}.`

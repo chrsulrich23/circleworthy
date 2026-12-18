@@ -13,7 +13,9 @@ import { PriceTag } from "../price";
 import { byName, catalog } from "../../shared/catalog";
 import { SpecialtyPicker, SpecialtyTags } from "../specialties";
 import { hoursBetween } from "../../shared/time";
-import { circleGroups, circleIsSocial } from "../../shared/groups";
+import { circleAreaLabel } from "../../shared/circle-area";
+import { circleContexts, circleGroups, circleIsSocial, homeownerCircleGroups } from "../../shared/groups";
+import { AreaCityField } from "../area-city";
 import { ratingTier, type ProScore } from "../../shared/score";
 import type { Booking, Child, ServiceCategory, StillVouch } from "../types";
 import { StillVouchCard } from "../pro-demo";
@@ -24,7 +26,7 @@ import { InvitePro } from "../invite-pro";
 import { ShareToCircles } from "../share";
 import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
-import { Avatar, ErrorNote, ScoreLine, StatusPill, TopProBadge, messageOf, useTitle } from "../ui";
+import { AreaBadge, Avatar, ErrorNote, ScoreLine, StatusPill, TopProBadge, messageOf, useTitle } from "../ui";
 
 type ProCard = {
   id: string;
@@ -39,6 +41,7 @@ type ProCard = {
   note: string | null;
   recommendedBy?: string | null;
   areaLine?: string | null;
+  coverage?: "in" | "out" | "unknown";
   sharedFrom?: string | null;
   vouches?: { name: string; body: string; mine?: boolean }[];
   stillVouch?: StillVouch | null;
@@ -65,6 +68,7 @@ type ClubPayload = {
     category: string;
     categoryName: string;
     city: string | null;
+    area?: string | null;
     color?: string | null;
     kind?: "friends" | "business" | "agents";
     businessName?: string | null;
@@ -368,6 +372,7 @@ export function ClubHome() {
   const created = Boolean((location.state as { created?: boolean } | null)?.created);
   const { user } = useAuth();
   const [data, setData] = useState<ClubPayload | null>(null);
+  const [circles, setCircles] = useState<{ id: string; name: string; area?: string | null; city?: string | null }[]>([]);
   const [body, setBody] = useState("");
   const [askService, setAskService] = useState("");
   const [trade, setTrade] = useState("All");
@@ -380,6 +385,11 @@ export function ClubHome() {
     api<ClubPayload>(`/api/clubs/${id}`).then(setData).catch((err) => setError(messageOf(err)));
   }
   useEffect(load, [id]);
+  useEffect(() => {
+    api<{ clubs: { id: string; name: string; area?: string | null; city?: string | null }[] }>("/api/clubs")
+      .then((payload) => setCircles(payload.clubs))
+      .catch(() => setCircles([]));
+  }, [id]);
   if (!data || !user) {
     return (
       <div className="stack" style={{ padding: 16 }}>
@@ -447,7 +457,10 @@ export function ClubHome() {
     <div className="stack-lg" data-testid={agents ? "agent-view" : business && data.isAdmin ? "owner-club" : "club-home"}>
       <header className="page-head circle-head" style={{ borderTopColor: headingTone.stroke }} data-testid="club-head" data-color={circleColorKey(data.club.id, data.club.color)}>
         <Link className="back" to="/home">Home</Link>
-        <p className="kicker">{[data.club.categoryName, data.club.city].filter(Boolean).join(" · ")}</p>
+        <p className="kicker">{data.club.categoryName}</p>
+        <div className="circle-area-row">
+          <AreaBadge area={circleAreaLabel(data.club.area, data.club.city)} />
+        </div>
         <h1 className="circle-title">
           <span
             className="circle-title-mark"
@@ -459,6 +472,22 @@ export function ClubHome() {
         </h1>
         <p className="muted">{data.club.description}</p>
       </header>
+      {circles.length > 1 && (
+        <nav className="circle-switcher" data-testid="circle-switcher" aria-label="Switch circles">
+          {circles.map((circle) => (
+            <Link
+              key={circle.id}
+              className={circle.id === id ? "circle-chip on" : "circle-chip"}
+              to={`/clubs/${circle.id}`}
+              data-testid="circle-switcher-chip"
+              data-circle={circle.id}
+            >
+              <span>{circle.name}</span>
+              <AreaBadge area={circleAreaLabel(circle.area, circle.city)} testId="switcher-area-badge" />
+            </Link>
+          ))}
+        </nav>
+      )}
       {data.isAdmin && <CircleColorForm id={id} color={data.club.color ?? null} onSaved={load} />}
       {data.isAdmin && (
         <PrivacyToggle
@@ -512,6 +541,7 @@ export function ClubHome() {
       ) : (
         <ProCircleSummary data={data} tone={headingTone} />
       )}
+      {data.isAdmin && <CircleAreaForm id={id} area={circleAreaLabel(data.club.area, data.club.city) ?? ""} onSaved={load} />}
       {parent && !privateClub && (
         <section className="card" style={{ padding: 16 }} data-testid="circle-shoutouts">
           <h2>Ask my circle</h2>
@@ -621,6 +651,8 @@ export function ClubHome() {
                 <SpecialtyTags items={(sitter.services ?? []).filter((service) => trade === "All" || service.name === trade).flatMap((service) => service.subServices ?? [])} />
                 <TrustLine licensed={sitter.licensed} insured={sitter.insured} priceRangeLabel={ballparkNote(sitter.priceRangeLabel)} freeEstimates={sitter.freeEstimates} typicalReply={sitter.typicalReply} />
                 {sitter.areaLine && <span className="small" style={{ display: "block" }}>{sitter.areaLine}</span>}
+                {sitter.coverage === "in" && <span className="pill pill-neutral" data-testid="circle-area-coverage">Serves this circle's area</span>}
+                {sitter.coverage === "out" && <span className="small muted" data-testid="circle-area-coverage" style={{ display: "block" }}>Outside this circle's Area / City</span>}
                 {sitter.recommendedBy && <span className="small" style={{ display: "block" }}>Recommended by {sitter.recommendedBy}</span>}
                 {sitter.sharedFrom && <span className="small" style={{ display: "block" }}>Shared from {sitter.sharedFrom}</span>}
                 {sitter.note && <span className="small" style={{ display: "block" }}>{sitter.note}</span>}
@@ -1123,10 +1155,16 @@ export function InviteManage() {
   const [sample, setSample] = useState("");
   const [link, setLink] = useState("");
   const [existing, setExisting] = useState<{ token: string; role: string; url: string; phone?: string | null }[]>([]);
+  const [clubName, setClubName] = useState("");
+  const [clubArea, setClubArea] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useTitle("Invite");
   useEffect(() => {
-    api<ClubPayload>(`/api/clubs/${id}`).then((data) => setExisting(data.invites)).catch((err) => setError(messageOf(err)));
+    api<ClubPayload>(`/api/clubs/${id}`).then((data) => {
+      setExisting(data.invites);
+      setClubName(data.club.name);
+      setClubArea(circleAreaLabel(data.club.area, data.club.city));
+    }).catch((err) => setError(messageOf(err)));
   }, [id]);
 
   async function submit(event: FormEvent) {
@@ -1139,6 +1177,8 @@ export function InviteManage() {
       setSample(data.sampleMessage);
       const club = await api<ClubPayload>(`/api/clubs/${id}`);
       setExisting(club.invites);
+      setClubName(club.club.name);
+      setClubArea(circleAreaLabel(club.club.area, club.club.city));
     } catch (err) {
       setError(messageOf(err));
     }
@@ -1149,6 +1189,8 @@ export function InviteManage() {
       <header className="page-head">
         <Link className="back" to={`/clubs/${id}`}>Circle</Link>
         <h1>Invite</h1>
+        {clubName && <p className="kicker">{clubName}</p>}
+        <AreaBadge area={clubArea} />
         <p className="muted">Invite someone you know. They join this circle, and the pros you share stay with the group.</p>
       </header>
       <form className="card stack" style={{ padding: 16 }} onSubmit={submit}>
@@ -1240,6 +1282,33 @@ function PrivacyToggle({ id, testId, title, help, on, path, field, onSaved }: {
   );
 }
 
+function CircleAreaForm({ id, area, onSaved }: { id: string; area: string; onSaved: () => void }) {
+  const [value, setValue] = useState(area);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setValue(area), [id, area]);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/clubs/${id}`, { method: "PATCH", body: { area: value } });
+      onSaved();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="card stack" style={{ padding: 16 }} onSubmit={save} data-testid="circle-area">
+      <AreaCityField value={value} onChange={setValue} />
+      <ErrorNote error={error} />
+      <button className="btn btn-primary" disabled={busy}>Save Area / City</button>
+    </form>
+  );
+}
+
 function CircleColorForm({ id, color, onSaved }: { id: string; color: string | null; onSaved: () => void }) {
   const [value, setValue] = useState<CircleColorKey>(circleColorKey(id, color));
   const [busy, setBusy] = useState(false);
@@ -1273,11 +1342,15 @@ export function CreateClub() {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [context, setContext] = useState<(typeof circleContexts)[number]["slug"]>("homeowner");
   const [category, setCategory] = useState<string>(circleGroups[2].slug);
+  const [area, setArea] = useState(user?.city ? `${user.city}${user.state ? `, ${user.state}` : ""}` : "");
   const [color, setColor] = useState<CircleColorKey>("teal");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const group = circleGroups.find((item) => item.slug === category) ?? circleGroups[2];
+  const group = context === "agents"
+    ? circleGroups.find((item) => item.slug === "agents") ?? circleGroups[2]
+    : homeownerCircleGroups.find((item) => item.slug === category) ?? homeownerCircleGroups[2];
   useTitle("Start a circle");
   if (user?.role === "sitter") {
     return (
@@ -1300,10 +1373,21 @@ export function CreateClub() {
       setError("Give the circle a name people will recognize.");
       return;
     }
+    if (area.trim().length < 2) {
+      setError("Add the Area / City this circle covers, like Ocala, FL or Marion County.");
+      return;
+    }
     setBusy(true);
     try {
       const data = await api<{ club?: { id?: string } }>("/api/clubs", {
-        body: { name: trimmed, description: description.trim(), category, color },
+        body: {
+          name: trimmed,
+          description: description.trim(),
+          category: context === "agents" ? "agents" : category,
+          context,
+          area: area.trim(),
+          color,
+        },
       });
       const id = data.club?.id;
       if (!id) throw new Error("The circle was saved, but it couldn't be opened. Look under My circles.");
@@ -1323,15 +1407,34 @@ export function CreateClub() {
       </header>
       <label className="field"><span>Circle name</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Timberwood Circle" maxLength={80} required autoFocus /></label>
       <label className="field"><span>Who's in it</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Thursday soccer, the block east of downtown…" maxLength={280} /></label>
-      <label className="field">
-        <span>Kind of group</span>
-        <select value={category} onChange={(event) => setCategory(event.target.value)}>
-          {circleGroups.map((item) => (
-            <option key={item.slug} value={item.slug}>{item.name}</option>
+      <div className="stack" data-testid="circle-context">
+        <span>Circle type</span>
+        <div className="role-pick">
+          {circleContexts.map((item) => (
+            <button
+              key={item.slug}
+              type="button"
+              className={context === item.slug ? "on" : ""}
+              onClick={() => setContext(item.slug)}
+            >
+              {item.name}
+            </button>
           ))}
-        </select>
-      </label>
-      {category === "business" ? (
+        </div>
+        <p className="small muted">{circleContexts.find((item) => item.slug === context)?.hint}</p>
+      </div>
+      <AreaCityField value={area} onChange={setArea} />
+      {context === "homeowner" && (
+        <label className="field">
+          <span>Kind of group</span>
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            {homeownerCircleGroups.map((item) => (
+              <option key={item.slug} value={item.slug}>{item.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {context === "agents" || category === "business" ? (
         <p className="notice small" data-testid="setup-privacy-note" aria-live="polite">
           <strong>Privacy: Member list privacy starts ON.</strong> Customers and members won't see who else is in this circle — only you, as the admin, see the full list. You can turn Member list privacy on or off anytime on the circle page, and any member can always hide their own profile.
         </p>
@@ -1349,7 +1452,7 @@ export function CreateClub() {
         A circle is the people, not one trade. Everyone in it can share sitters, lawn crews, pool techs, handymen, and anyone else they trust. You can be in as many circles as you have in real life, and share a pro from one into another.
       </p>
       <ErrorNote error={error} />
-      <div className="create-bar">
+      <div className="create-bar create-bar-static">
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? "Creating…" : "Create circle"}</button>
       </div>
     </form>

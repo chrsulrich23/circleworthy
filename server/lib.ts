@@ -1348,6 +1348,7 @@ type ClubListRow = {
   category: string;
   category_name: string;
   city: string | null;
+  area: string | null;
   kind: string | null;
   business_name: string | null;
   color: string | null;
@@ -1369,6 +1370,7 @@ function clubListDto(row: ClubListRow) {
     category: row.category,
     categoryName: row.category_name,
     city: row.city,
+    area: row.area || row.city,
     kind,
     businessName: row.business_name,
     color: row.color || null,
@@ -1562,7 +1564,7 @@ export function prosForCircles(clubIds: string[]) {
     `SELECT c.id AS circle_id, u.id AS provider_id, u.name, u.company_name, u.business_name,
             ${SERVICE_NAME} AS service
      FROM clubs c
-     JOIN club_providers cp ON cp.club_id = CASE WHEN c.kind = 'agents' THEN c.parent_club_id ELSE c.id END
+     JOIN club_providers cp ON cp.club_id = CASE WHEN c.kind = 'agents' AND c.parent_club_id IS NOT NULL THEN c.parent_club_id ELSE c.id END
      JOIN users u ON u.id = cp.provider_id
      WHERE c.id IN (${marks})
        AND u.deleted_at IS NULL
@@ -1590,12 +1592,12 @@ export function prosForCircles(clubIds: string[]) {
 
 export function clubsFor(user: UserRow) {
   const clubs = all<ClubListRow>(
-    `SELECT c.id, c.name, c.description, c.category, c.city, c.kind, c.business_name, c.color, c.join_policy, c.invite_policy, c.hide_members,
+    `SELECT c.id, c.name, c.description, c.category, c.city, c.area, c.kind, c.business_name, c.color, c.join_policy, c.invite_policy, c.hide_members,
             sc.name AS category_name,
             COALESCE((SELECT cm.is_admin FROM club_members cm WHERE cm.club_id = c.id AND cm.user_id = ?), 0) AS is_admin,
             (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id) AS member_count,
             (SELECT COUNT(*) FROM club_providers p
-              WHERE p.club_id = CASE WHEN c.kind = 'agents' THEN c.parent_club_id ELSE c.id END) AS sitter_count
+              WHERE p.club_id = CASE WHEN c.kind = 'agents' AND c.parent_club_id IS NOT NULL THEN c.parent_club_id ELSE c.id END) AS sitter_count
      FROM clubs c
      JOIN service_categories sc ON sc.slug = c.category
      WHERE EXISTS (SELECT 1 FROM club_members cm WHERE cm.club_id = c.id AND cm.user_id = ?)

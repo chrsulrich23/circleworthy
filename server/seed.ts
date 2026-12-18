@@ -1135,6 +1135,7 @@ export function seed() {
   }
   run("UPDATE users SET email = ? WHERE id = 'usr_admin'", [`admin@${brand.domain}`]);
   ensureNobleNetwork();
+  ensureCircleAreas();
   ensureServiceAreas();
   ensureSocialCircles();
   ensureOverlaps();
@@ -1641,6 +1642,54 @@ function ensureMemberNotes() {
       [id, clubId, authorId, providerId, body, when, when],
     );
   }
+}
+
+function ensureCircleAreas() {
+  if (!get("SELECT 1 AS ok FROM users WHERE id = 'usr_chris'")) return;
+  ensureCircleGroups();
+  const areas: [string, string, string][] = [
+    ["club_east", "Ocala, FL", "Ocala"],
+    ["club_horse", "Marion County, FL", "Marion County"],
+    ["club_noble", "Ocala, FL", "Ocala"],
+    ["club_noble_agents", "Ocala, FL", "Ocala"],
+    ["club_lawn", "Ocala, FL", "Ocala"],
+    ["club_plumb", "Silver Springs, FL", "Silver Springs"],
+    ["club_paint", "Ocala, FL", "Ocala"],
+    ["club_pool", "Ocala, FL", "Ocala"],
+    ["club_handy", "Ocala, FL", "Ocala"],
+    ["club_mech", "Belleview, FL", "Belleview"],
+  ];
+  for (const [id, area, city] of areas) {
+    run("UPDATE clubs SET area = ?, city = ? WHERE id = ?", [area, city, id]);
+  }
+  const ts = ago(6);
+  if (!get("SELECT 1 AS ok FROM clubs WHERE id = 'club_gainesville_agents'")) {
+    run(
+      `INSERT INTO clubs (id, name, description, category, city, area, created_by, created_at, kind, join_policy, invite_policy, hide_members, color)
+       VALUES ('club_gainesville_agents', 'Gainesville Agent Partners',
+        'Real estate agents covering Gainesville and Alachua County. Inspectors, surveyors, title, lending, and insurance stay scoped to this market.',
+        'agents', 'Gainesville', 'Gainesville, FL', 'usr_chris', ?, 'agents', 'auto', 'owners', 1, 'coral')`,
+      [ts],
+    );
+  }
+  run(
+    `UPDATE clubs SET name = 'Gainesville Agent Partners', category = 'agents', kind = 'agents',
+      city = 'Gainesville', area = 'Gainesville, FL', join_policy = 'auto', invite_policy = 'owners',
+      hide_members = 1, color = COALESCE(NULLIF(color, ''), 'coral')
+     WHERE id = 'club_gainesville_agents'`,
+  );
+  run(
+    "INSERT OR IGNORE INTO club_members (id, club_id, user_id, is_admin, created_at) VALUES ('mem_chris_gainesville_agents', 'club_gainesville_agents', 'usr_chris', 1, ?)",
+    [ts],
+  );
+  run(
+    "INSERT OR IGNORE INTO club_members (id, club_id, user_id, is_admin, created_at) VALUES ('mem_lauren_gainesville_agents', 'club_gainesville_agents', 'usr_lauren_hale', 0, ?)",
+    [ts],
+  );
+  run(
+    "INSERT OR IGNORE INTO club_providers (id, club_id, provider_id, added_by, note, created_at) VALUES ('prov_jess_gainesville', 'club_gainesville_agents', 'usr_jess', 'usr_chris', 'Jess covers Alachua County for Gainesville showings and weekend sits.', ?)",
+    [ts],
+  );
 }
 
 function ensureSocialCircles() {
