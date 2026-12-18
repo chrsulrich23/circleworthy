@@ -458,14 +458,14 @@ export function ClubHome() {
           <Link to="/book">Book someone</Link>
           <Link to={`/clubs/${id}/schedule`}>Circle schedule</Link>
           <button type="button" onClick={() => document.getElementById("post-body")?.focus()}>Ask my circle</button>
-          <Link to={`/clubs/${id}/invite`}>Invite</Link>
+          <Link to={`/clubs/${id}/invite`}>Share your circle</Link>
           <button type="button" onClick={() => setInviteOpen(true)}>Invite a pro</button>
           <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
         </div>
       ) : parent && privateClub ? (
         <div className="action-grid">
           <Link to="/book">Book a pro</Link>
-          {data.isAdmin && <Link to={`/clubs/${id}/invite`}>Invite</Link>}
+          {data.isAdmin && <Link to={`/clubs/${id}/invite`}>Share your circle</Link>}
           {canInvitePro && <button type="button" onClick={() => setInviteOpen(true)}>Invite a pro</button>}
           {showRoster && (
             <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
