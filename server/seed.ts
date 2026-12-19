@@ -3,6 +3,7 @@ import { brand } from "../shared/brand.ts";
 import { catalog } from "../shared/catalog.ts";
 import { demoAccounts, demoPassword } from "../shared/demo.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
+import { ensureCredentials } from "./seed-credentials.ts";
 import { ensureScale } from "./seed-scale.ts";
 import { all, clearAllTables, get, run, transaction } from "./db.ts";
 import { hashPassword, notify } from "./lib.ts";
@@ -1157,6 +1158,7 @@ export function seed() {
   ensureShowcase();
   ensureOvernightVouches();
   ensureScale();
+  ensureCredentials();
 }
 
 function ensureOvernightVouches() {

@@ -520,8 +520,15 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .circle-preview-list {
   display: flex;
   flex-direction: column;
-  max-height: min(280px, 42vh);
+  max-height: min(360px, 52vh);
   overflow: auto;
+}
+.preview-heading {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5C6E75;
 }
 .preview-pro {
   display: flex;

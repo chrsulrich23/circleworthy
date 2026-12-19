@@ -642,6 +642,45 @@ export function migrate() {
   ensureColumn("vouches", "price_sentiment", "TEXT");
   ensureColumn("activity", "read_at", "TEXT");
   ensureColumn("users", "last_active_at", "TEXT");
+  ensureColumn("users", "license_type", "TEXT");
+  ensureColumn("users", "license_verified", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("users", "license_verified_at", "TEXT");
+  ensureColumn("users", "license_status", "TEXT");
+  ensureColumn("users", "license_doc_name", "TEXT");
+  ensureColumn("users", "license_doc_mime", "TEXT");
+  ensureColumn("users", "coi_coverage_type", "TEXT");
+  ensureColumn("users", "coi_expires_on", "TEXT");
+  ensureColumn("users", "coi_doc_name", "TEXT");
+  ensureColumn("users", "coi_doc_mime", "TEXT");
+  ensureColumn("users", "coi_reminder_sent_at", "TEXT");
+  ensureColumn("users", "inspectbid_opt_in", "INTEGER NOT NULL DEFAULT 0");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS inspectbid_requests (
+      id TEXT PRIMARY KEY,
+      inspectbid_id TEXT,
+      category TEXT NOT NULL,
+      defect_summary TEXT NOT NULL,
+      city TEXT,
+      zip TEXT,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS inspectbid_recipients (
+      id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL,
+      provider_id TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL,
+      amount_cents INTEGER,
+      message TEXT,
+      responded_at TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE (request_id, provider_id),
+      FOREIGN KEY (request_id) REFERENCES inspectbid_requests(id),
+      FOREIGN KEY (provider_id) REFERENCES users(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_inspectbid_provider ON inspectbid_recipients(provider_id, created_at);
+  `);
 }
 
 /** Deletes every application row so seed() can rebuild the known demo. Schema stays. */

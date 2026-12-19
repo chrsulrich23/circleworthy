@@ -21,10 +21,12 @@ import { CircleCrop } from "../crop";
 import { resizePhoto } from "../photo";
 import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
+import { CredentialEditor } from "../credentials";
 import { Avatar, ErrorNote, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
 import { RoleBadge } from "../role-badge";
 import { VouchForm } from "../vouch-form";
 import { priceSentimentLabel } from "../../shared/vouch";
+import { CircleCluster, type ClusterOverlap } from "../cluster";
 
 type SitterCard = User & {
   inMyClubs: boolean;
@@ -215,7 +217,7 @@ export function SearchPage() {
                 {sitter.maxKids ? ` · up to ${sitter.maxKids}` : ""}
               </span>
               <SpecialtyTags items={sitter.specialties ?? []} />
-              <TrustLine licensed={sitter.licensed} insured={sitter.insured} priceRangeLabel={ballparkNote(sitter.priceRangeLabel)} freeEstimates={sitter.freeEstimates} typicalReply={sitter.typicalReply} />
+              <TrustLine licensed={sitter.licensed} insured={sitter.insured} licenseVerified={sitter.licenseVerified} insuredThrough={sitter.insuredThrough} priceRangeLabel={ballparkNote(sitter.priceRangeLabel)} freeEstimates={sitter.freeEstimates} typicalReply={sitter.typicalReply} />
               {sitter.vouchedBy && <span className="small" style={{ display: "block" }}>Vouched by {sitter.vouchedBy}</span>}
               {sitter.clubs.find((club) => club.sharedFrom) && (
                 <span className="small" style={{ display: "block" }}>Shared from {sitter.clubs.find((club) => club.sharedFrom)?.sharedFrom}</span>
@@ -401,6 +403,8 @@ export function SitterPage() {
       <TrustLine
         licensed={sitter.careOnly ? false : sitter.licensed}
         insured={sitter.careOnly ? false : sitter.insured}
+        licenseVerified={sitter.careOnly ? false : sitter.licenseVerified}
+        insuredThrough={sitter.careOnly ? null : sitter.insuredThrough}
         freeEstimates={sitter.careOnly ? false : sitter.freeEstimates}
         priceRangeLabel={sitter.careOnly ? null : ballparkNote(sitter.priceRangeLabel)}
         typicalReply={sitter.typicalReply}
@@ -609,6 +613,12 @@ export function ProfilePage() {
   const [saved, setSaved] = useState(false);
   const [kid, setKid] = useState({ name: "", age: "", gender: "", allergies: "", medications: "", notes: "", bedtime: "" });
   const [cropFile, setCropFile] = useState<File | null>(null);
+  const [circles, setCircles] = useState<{ clubs: ClubSummary[]; overlaps: ClusterOverlap[] } | null>(null);
+  useEffect(() => {
+    api<{ clubs: ClubSummary[]; overlaps: ClusterOverlap[] }>("/api/clubs")
+      .then(setCircles)
+      .catch(() => setCircles(null));
+  }, []);
   useEffect(() => {
     if (!user) return;
     setForm({
@@ -831,6 +841,12 @@ export function ProfilePage() {
           )}
         </div>
       )}
+      {user.role === "parent" && circles && (
+        <section className="stack" data-testid="profile-circles">
+          <h2>My circles</h2>
+          <CircleCluster circles={circles.clubs} overlaps={circles.overlaps ?? []} canCreate />
+        </section>
+      )}
       {user.role === "sitter" && (user.minorPro || user.accountStatus === "pending_parent_consent" ? (
         <p className="muted" data-testid="circles-only-note">Teen pro profiles are always <strong>My circles only</strong>.</p>
       ) : (
@@ -958,6 +974,7 @@ export function ProfilePage() {
         <ErrorNote error={error} />
         <button className="btn btn-primary btn-block">Save profile</button>
       </form>
+      {user.role === "sitter" && !user.careOnly && <CredentialEditor />}
       {user.role === "sitter" && !user.careOnly && <GalleryEditor />}
       {user.role === "sitter" && (
         <section className="stack">

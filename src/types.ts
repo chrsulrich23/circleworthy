@@ -36,6 +36,16 @@ export type User = {
   instagramUrl?: string | null;
   licensed?: boolean;
   insured?: boolean;
+  licenseVerified?: boolean;
+  licenseType?: string | null;
+  insuredThrough?: string | null;
+  coiExpiresOn?: string | null;
+  coiCoverageType?: string | null;
+  coiExpired?: boolean;
+  coiExpiring?: boolean;
+  inspectbidOptIn?: boolean;
+  hasLicenseDocument?: boolean;
+  hasCoiDocument?: boolean;
   licenseNumber?: string | null;
   licenseState?: string | null;
   insuranceCarrier?: string | null;
@@ -187,6 +197,7 @@ export type ClubSummary = {
   area?: string | null;
   color?: string | null;
   pros?: CirclePro[];
+  members?: { id: string; name: string }[];
   unreadCount?: number;
   customersServedCount?: number;
   isAdmin: boolean;

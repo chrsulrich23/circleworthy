@@ -56,6 +56,8 @@ type ProCard = {
   services?: { name: string; rateLabel: string; subServices?: string[] }[];
   licensed?: boolean;
   insured?: boolean;
+  licenseVerified?: boolean;
+  insuredThrough?: string | null;
   priceRangeLabel?: string | null;
   freeEstimates?: boolean;
   typicalReply?: string | null;
@@ -662,7 +664,7 @@ export function ClubHome() {
                 <span className="muted small" style={{ display: "block" }}><PriceTag person={sitter} unit={sitter.services?.length === 1 ? sitter.services[0].rateLabel : "hour"} /></span>
                 {(sitter.services ?? []).length > 0 && <span className="small" style={{ display: "block" }}>{sitter.services?.map((service) => service.name).join(" · ")}</span>}
                 <SpecialtyTags items={(sitter.services ?? []).filter((service) => trade === "All" || service.name === trade).flatMap((service) => service.subServices ?? [])} />
-                <TrustLine licensed={sitter.licensed} insured={sitter.insured} priceRangeLabel={ballparkNote(sitter.priceRangeLabel)} freeEstimates={sitter.freeEstimates} typicalReply={sitter.typicalReply} />
+                <TrustLine licensed={sitter.licensed} insured={sitter.insured} licenseVerified={sitter.licenseVerified} insuredThrough={sitter.insuredThrough} priceRangeLabel={ballparkNote(sitter.priceRangeLabel)} freeEstimates={sitter.freeEstimates} typicalReply={sitter.typicalReply} />
                 {sitter.areaLine && <span className="small" style={{ display: "block" }}>{sitter.areaLine}</span>}
                 {sitter.coverage === "in" && <span className="pill pill-neutral" data-testid="circle-area-coverage">Serves this circle's area</span>}
                 {sitter.coverage === "out" && <span className="small muted" data-testid="circle-area-coverage" style={{ display: "block" }}>Outside this circle's Area / City</span>}
