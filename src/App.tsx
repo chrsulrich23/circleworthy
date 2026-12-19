@@ -106,11 +106,9 @@ function Protected() {
               <ResetDemoButton />
             </div>
           )}
-          {user.accountStatus === "pending_parent_consent" && user.consentUrl && (
+          {user.accountStatus === "pending_parent_consent" && (
             <div className="banner" data-testid="consent-banner">
-              <p>A parent or guardian still needs to approve your account. Share this link:</p>
-              <p><a href={user.consentUrl}>{user.consentUrl}</a></p>
-              <button type="button" className="btn btn-ghost" onClick={() => navigator.clipboard.writeText(user.consentUrl || "")}>Copy link</button>
+              <p>A parent or guardian still needs to approve your account. We emailed them an approval link.</p>
             </div>
           )}
           <Outlet />

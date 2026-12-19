@@ -664,6 +664,8 @@ export function migrate() {
   ensureColumn("users", "coi_doc_mime", "TEXT");
   ensureColumn("users", "coi_reminder_sent_at", "TEXT");
   ensureColumn("users", "inspectbid_opt_in", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("users", "coi_status", "TEXT");
+  run("UPDATE users SET coi_status = 'approved' WHERE insured = 1 AND IFNULL(coi_status, '') = ''");
   db.exec(`
     CREATE TABLE IF NOT EXISTS inspectbid_requests (
       id TEXT PRIMARY KEY,

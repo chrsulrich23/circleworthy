@@ -59,6 +59,7 @@ export function AdminPage() {
         </div>
       </section>
       <AdminQueues />
+      <AdminCoiQueue />
       <section className="table-wrap">
         <h2>People</h2>
         <table>
@@ -123,6 +124,36 @@ export function AdminPage() {
       </section>
       <ErrorNote error={error} />
     </div>
+  );
+}
+
+function AdminCoiQueue() {
+  const [items, setItems] = useState<{ id: string; name: string; carrier: string | null; expiresOn: string | null }[]>([]);
+  function load() {
+    api<{ items: typeof items }>("/api/admin/cois/pending").then((data) => setItems(data.items)).catch(() => undefined);
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  async function review(id: string, decision: "approved" | "rejected") {
+    await api(`/api/admin/pros/${id}/coi-review`, { body: { decision } });
+    load();
+  }
+  return (
+    <section className="stack">
+      <h2>Insurance review</h2>
+      {items.length === 0 && <p className="muted">No certificates waiting for review.</p>}
+      {items.map((item) => (
+        <article key={item.id} className="card" style={{ padding: 12 }}>
+          <p><strong>{item.name}</strong> · {item.carrier || "Carrier not listed"}{item.expiresOn ? ` · expires ${item.expiresOn}` : ""}</p>
+          <p className="small muted">COI uploaded — pending review</p>
+          <div className="row">
+            <button className="btn btn-primary" type="button" onClick={() => review(item.id, "approved")}>Approve</button>
+            <button className="btn btn-ghost" type="button" onClick={() => review(item.id, "rejected")}>Reject</button>
+          </div>
+        </article>
+      ))}
+    </section>
   );
 }
 

@@ -84,7 +84,7 @@ export function CredentialEditor({ onboarding = false }: { onboarding?: boolean 
         },
       });
       await refresh();
-      setNote("Certificate of insurance saved privately.");
+      setNote("COI uploaded — pending review.");
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -97,6 +97,7 @@ export function CredentialEditor({ onboarding = false }: { onboarding?: boolean 
       <h2>{onboarding ? "License and insurance" : "Florida license and insurance"}</h2>
       <p className="muted">Trade and home-service pros can verify a Florida DBPR license and keep a certificate of insurance on file. Members never see the raw documents.</p>
       {user.licenseVerified && <span className="pill pill-trust" data-testid="license-verified-badge">License Verified</span>}
+      {user.coiStatus === "pending" && <span className="pill" data-testid="coi-pending-badge">COI uploaded — pending review</span>}
       {user.insuredThrough && <span className="pill pill-trust" data-testid="insured-through-badge">{user.insuredThrough}</span>}
       {user.coiExpired && <p className="notice" data-testid="coi-expired">Your certificate of insurance has expired. Upload a renewed COI.</p>}
       {user.coiExpiring && !user.coiExpired && <p className="notice" data-testid="coi-expiring">Your certificate of insurance expires within 30 days.</p>}

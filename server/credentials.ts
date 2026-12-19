@@ -32,9 +32,11 @@ export function credentialBadges(user: UserRow) {
       coiExpired: false,
       coiExpiring: false,
       inspectbidOptIn: false,
+      coiStatus: null as string | null,
     };
   }
-  const current = Boolean(user.insured) && (user.coi_expires_on ? coiIsCurrent(user.coi_expires_on) : true);
+  const approved = !user.coi_status || user.coi_status === "approved";
+  const current = approved && Boolean(user.insured) && (user.coi_expires_on ? coiIsCurrent(user.coi_expires_on) : true);
   const state = coiState(user.coi_expires_on);
   return {
     licenseVerified: user.license_verified === 1,
@@ -43,7 +45,51 @@ export function credentialBadges(user: UserRow) {
     coiExpired: state === "expired",
     coiExpiring: state === "expiring",
     inspectbidOptIn: user.inspectbid_opt_in === 1,
+    coiStatus: user.coi_status,
   };
+}
+
+function normalizeHolderName(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function holderTokens(value: string) {
+  return normalizeHolderName(value)
+    .split(" ")
+    .filter((token) => token.length > 1);
+}
+
+export function licenseHolderMatches(
+  user: Pick<UserRow, "name" | "first_name" | "last_name" | "business_name" | "company_name">,
+  holderName: string | null | undefined,
+) {
+  if (!holderName?.trim()) return false;
+  const holder = normalizeHolderName(holderName);
+  const holderParts = holderTokens(holderName);
+  const candidates = [
+    user.name,
+    [user.first_name, user.last_name].filter(Boolean).join(" "),
+    user.first_name && user.last_name ? `${user.last_name} ${user.first_name}` : "",
+    user.business_name,
+    user.company_name,
+  ]
+    .map((value) => String(value ?? "").trim())
+    .filter(Boolean);
+  for (const candidate of candidates) {
+    if (normalizeHolderName(candidate) === holder) return true;
+    const parts = holderTokens(candidate);
+    if (parts.length >= 2 && parts.every((part) => holderParts.includes(part))) return true;
+  }
+  return false;
+}
+
+function insuredNow(user: Pick<UserRow, "insured" | "coi_expires_on" | "coi_status">) {
+  if (user.coi_status && user.coi_status !== "approved") return false;
+  return Boolean(user.insured) && (!user.coi_expires_on || coiIsCurrent(user.coi_expires_on));
 }
 
 export async function verifyLicense(user: UserRow, body: Record<string, unknown>) {
@@ -57,6 +103,16 @@ export async function verifyLicense(user: UserRow, body: Record<string, unknown>
     lookup = await lookupFloridaLicense(licenseNumber, licenseType);
   } catch (error) {
     throw new HttpError(400, error instanceof Error ? error.message : "That license could not be checked.");
+  }
+  if (lookup.verified) {
+    if (!licenseHolderMatches(user, lookup.holderName)) {
+      throw new HttpError(400, "The DBPR license holder name doesn't match this profile.");
+    }
+    const taken = get<{ id: string }>(
+      "SELECT id FROM users WHERE license_verified = 1 AND license_number = ? AND id != ? AND deleted_at IS NULL",
+      [licenseNumber, user.id],
+    );
+    if (taken) throw new HttpError(400, "That license is already verified on another account.");
   }
   const verified = lookup.verified ? 1 : 0;
   run(
@@ -103,13 +159,45 @@ export function saveCoi(user: UserRow, body: Record<string, unknown>) {
     }
   }
   if (!docName) throw new HttpError(400, "Upload the certificate of insurance.");
-  const current = coiIsCurrent(expiresOn);
   run(
     `UPDATE users SET insurance_carrier = ?, coi_coverage_type = ?, coi_expires_on = ?,
-      coi_doc_name = ?, coi_doc_mime = ?, insured = ?, coi_reminder_sent_at = NULL WHERE id = ?`,
-    [carrier, coverageType, expiresOn, docName, docMime, current ? 1 : 0, user.id],
+      coi_doc_name = ?, coi_doc_mime = ?, insured = 0, coi_status = 'pending', coi_reminder_sent_at = NULL WHERE id = ?`,
+    [carrier, coverageType, expiresOn, docName, docMime, user.id],
   );
   return userById(user.id)!;
+}
+
+export function reviewCoi(proId: string, decisionRaw: unknown) {
+  const user = userById(proId);
+  if (!user || user.role !== "sitter" || user.deleted_at) throw new HttpError(404, "That pro doesn't exist.");
+  const decision = String(decisionRaw ?? "").trim();
+  if (decision !== "approved" && decision !== "rejected") {
+    throw new HttpError(400, "Decision must be approved or rejected.");
+  }
+  if (!user.coi_doc_name) throw new HttpError(400, "That pro hasn't uploaded a certificate of insurance.");
+  if (decision === "approved") {
+    const current = Boolean(user.coi_expires_on) && coiIsCurrent(user.coi_expires_on);
+    run("UPDATE users SET coi_status = 'approved', insured = ? WHERE id = ?", [current ? 1 : 0, user.id]);
+  } else {
+    run("UPDATE users SET coi_status = 'rejected', insured = 0 WHERE id = ?", [user.id]);
+  }
+  return userById(user.id)!;
+}
+
+export function pendingCoiReviews() {
+  return all<UserRow>(
+    `SELECT * FROM users
+     WHERE role = 'sitter' AND deleted_at IS NULL AND coi_status = 'pending'
+     ORDER BY name`,
+  ).map((user) => ({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    carrier: user.insurance_carrier,
+    coverageType: user.coi_coverage_type,
+    expiresOn: user.coi_expires_on,
+    hasDocument: Boolean(user.coi_doc_name),
+  }));
 }
 
 export function privateDocFor(viewer: UserRow, ownerId: string, kind: "license" | "coi") {
@@ -204,7 +292,7 @@ export function optedInTradePros(opts: { category?: string; zip?: string } = {})
     .filter((user) => !zip || !user.zip || user.zip === zip)
     .map((user) => {
       const badges = credentialBadges(user);
-      const insured = Boolean(user.insured) && (!user.coi_expires_on || coiIsCurrent(user.coi_expires_on));
+      const insured = insuredNow(user);
       return {
         id: user.id,
         name: user.name,
@@ -343,7 +431,7 @@ export function repairQuotesFor(user: UserRow) {
     [user.id],
   ).map((row) => {
     const badges = credentialBadges(user);
-    const insured = Boolean(user.insured) && (!user.coi_expires_on || coiIsCurrent(user.coi_expires_on));
+    const insured = insuredNow(user);
     return {
       id: row.id,
       requestId: row.request_id,
@@ -389,7 +477,7 @@ export function repairQuoteByToken(token: string) {
   const user = userById(row.provider_id);
   if (!user || providerIsCareOnly(user.id)) throw new HttpError(404, "That repair quote link isn't valid.");
   const badges = credentialBadges(user);
-  const insured = Boolean(user.insured) && (!user.coi_expires_on || coiIsCurrent(user.coi_expires_on));
+  const insured = insuredNow(user);
   return {
     id: row.id,
     requestId: row.request_id,

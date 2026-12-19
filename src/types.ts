@@ -30,6 +30,8 @@ export type User = {
   phone?: string | null;
   accountStatus?: string;
   consentUrl?: string | null;
+  dateOfBirth?: string | null;
+  coiStatus?: string | null;
   teenPro?: boolean;
   discoverableOutsideCircles?: boolean;
   minorPro?: boolean;

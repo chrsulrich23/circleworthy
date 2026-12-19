@@ -17,6 +17,11 @@ export function demoResetStatus(env: NodeJS.ProcessEnv, tokenHeader: string | un
   return null;
 }
 
+/** 403 when demo Google sign-in is turned off. */
+export function demoGoogleSignInStatus(env: NodeJS.ProcessEnv = process.env): 403 | null {
+  return demoModeEnabled(env) ? null : 403;
+}
+
 export function demoResetOpen(env: NodeJS.ProcessEnv = process.env) {
   return demoModeEnabled(env) && !env.DEMO_RESET_TOKEN?.trim();
 }

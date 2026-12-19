@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { areaLine, coverageFor, milesBetween, zipByCode, type ServiceArea } from "../shared/area.ts";
 import { coverageForCircleArea, parseCircleArea, placeFromCircleArea } from "../shared/circle-area.ts";
-import { demoModeEnabled, demoResetOpen, demoResetStatus } from "./demo-mode.ts";
+import { demoGoogleSignInStatus, demoModeEnabled, demoResetOpen, demoResetStatus } from "./demo-mode.ts";
 import { AGE_RULE } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
 import { demoAccounts, demoPassword, proDemoAccounts } from "../shared/demo.ts";
@@ -366,6 +366,12 @@ async function assertDbprLookup() {
     assert(demoHit.source === "demo" && demoHit.verified === true && demoHit.holderName === "Helen Cho", "seeded demo license resolves without live lookup");
     const demoMiss = await lookupFloridaLicense("CFC9990001", "CFC");
     assert(demoMiss.status === "not_found" && demoMiss.source === "demo" && demoMiss.verified === false, "unknown license stays not_found when live lookup is off");
+    const previousDemo = process.env.DEMO_MODE;
+    process.env.DEMO_MODE = "false";
+    const blockedDemo = await lookupFloridaLicense("CFC1429384", "CFC");
+    assert(blockedDemo.verified === false && blockedDemo.source !== "demo", "demo DBPR lookup stays off when DEMO_MODE is false");
+    if (previousDemo === undefined) delete process.env.DEMO_MODE;
+    else process.env.DEMO_MODE = previousDemo;
 
     process.env.DBPR_LIVE_LOOKUP = "true";
     let fetchCalls = 0;
@@ -434,6 +440,28 @@ async function assertCredentials(tokens: { chris: string; admin: string; helenLo
     body: { licenseNumber: "CFC1429384", licenseType: "CFC" },
   });
   assert(restore.data.user.licenseVerified === true, "seeded license verifies again");
+  const insuredPatch = await call("/api/me", { method: "PATCH", token: helenLogin, body: { insured: true } });
+  const helenAfterInsured = await call("/api/me", { token: helenLogin });
+  assert(insuredPatch.status === 200 && helenAfterInsured.data.user.insured === true, "seeded insured stays approved");
+  const typeReset = await call("/api/me", { method: "PATCH", token: helenLogin, body: { licenseType: "CCC" } });
+  assert(typeReset.status === 200 && typeReset.data.user.licenseVerified === false, `changing licenseType resets verification ${typeReset.status} ${typeReset.data.user?.licenseVerified}`);
+  const typeRestore = await call("/api/me/license/verify", {
+    token: helenLogin,
+    body: { licenseNumber: "CFC1429384", licenseType: "CFC" },
+  });
+  assert(typeRestore.data.user.licenseVerified === true, "helen license verifies again after the type reset");
+  const mismatchPro = await call("/api/auth/register", {
+    body: { name: "Alex Other", email: "alex.other@example.com", password: "reliakin1", role: "sitter", category: "plumbing", ...adult },
+  });
+  assert(mismatchPro.status === 201, `mismatch pro signup ${mismatchPro.status} ${mismatchPro.data.error ?? ""}`);
+  const mismatch = await call("/api/me/license/verify", {
+    token: mismatchPro.data.token,
+    body: { licenseNumber: "QB51220", licenseType: "QB" },
+  });
+  assert(mismatch.status === 400, `dbpr holder name mismatch is rejected ${mismatch.status} ${mismatch.data.error ?? ""}`);
+  const spoofInsured = await call("/api/me", { method: "PATCH", token: mismatchPro.data.token, body: { insured: true } });
+  const spoofMe = await call("/api/me", { token: mismatchPro.data.token });
+  assert(spoofInsured.status === 200 && spoofMe.data.user.insured !== true, "PATCH /api/me ignores insured true");
 
   const pdf = `data:application/pdf;base64,${Buffer.from("%PDF-1.1\n1 0 obj<<>>endobj\ntrailer<>\n%%EOF\n").toString("base64")}`;
   const licenseDoc = await call("/api/me/license/document", { token: helenLogin, body: { dataUrl: pdf } });
@@ -442,7 +470,11 @@ async function assertCredentials(tokens: { chris: string; admin: string; helenLo
     token: helenLogin,
     body: { carrier: "State Farm", coverageType: "General Liability", expiresOn: helen.data.sitter.coiExpiresOn || "2027-06-01", dataUrl: pdf },
   });
-  assert(coiSave.status === 200 && String(coiSave.data.user.insuredThrough || "").startsWith("Insured through "), `coi save ${coiSave.status} ${coiSave.data.error ?? ""}`);
+  assert(coiSave.status === 200 && coiSave.data.user.coiStatus === "pending" && !coiSave.data.user.insuredThrough, `coi save stays pending ${coiSave.status} ${coiSave.data.error ?? coiSave.data.user?.coiStatus}`);
+  const pendingHelen = await call("/api/sitters/usr_helen", { token: chris });
+  assert(!pendingHelen.data.sitter.insuredThrough, "pending coi hides the insured badge");
+  const coiApproved = await call("/api/admin/pros/usr_helen/coi-review", { token: admin, body: { decision: "approved" } });
+  assert(coiApproved.status === 200 && String(coiApproved.data.user.insuredThrough || "").startsWith("Insured through "), `admin coi approve ${coiApproved.status} ${coiApproved.data.error ?? ""}`);
 
   const ownerLicense = await raw("/api/me/license/document", { token: helenLogin });
   assert(ownerLicense.status === 200 && ownerLicense.bytes.length > 10, "owner can fetch the license file");
@@ -1063,6 +1095,8 @@ async function main() {
 
     const google = await call("/api/auth/google/demo", { method: "POST" });
     assert(google.data.user.email === "maya@ocala.example", "demo google");
+    assert(demoGoogleSignInStatus({ DEMO_MODE: "false" }) === 403, "demo google helper returns 403 when DEMO_MODE is false");
+    assert(demoGoogleSignInStatus({ DEMO_MODE: "true" }) === null, "demo google stays available when DEMO_MODE is true");
     const apple = await call("/api/auth/apple", { method: "POST" });
     assert(apple.status === 400 && apple.data.configured === false, "apple stays off without keys");
 
@@ -2159,6 +2193,24 @@ async function main() {
       body: { name: "Child Pro", email: "child.pro@example.com", password: "reliakin1", role: "sitter", category: "lawn", dateOfBirth: dobYearsAgo(13), guardianName: "Pat Guardian", guardianEmail: "pat.guardian@example.com", guardianConsent: true },
     });
     assert(childPro.status === 400 && childPro.data.error === AGE_RULE, `under-14 pro blocked ${childPro.data.error}`);
+    const ageDb = new DatabaseSync(dbPath);
+    const childRow = ageDb.prepare("SELECT id FROM users WHERE email = ?").get("child.pro@example.com") as { id: string } | undefined;
+    ageDb.close();
+    assert(!childRow, "under-14 signup leaves zero user rows");
+    const teenSelfGuardian = await call("/api/auth/register", {
+      body: {
+        name: "Self Teen",
+        email: "self.teen@example.com",
+        password: "reliakin1",
+        role: "sitter",
+        category: "lawn",
+        dateOfBirth: dobYearsAgo(16),
+        guardianName: "Self Teen",
+        guardianEmail: " Self.Teen@example.com ",
+        guardianConsent: true,
+      },
+    });
+    assert(teenSelfGuardian.status === 400, `teen cannot list their own email as guardian ${teenSelfGuardian.status} ${teenSelfGuardian.data.error ?? ""}`);
     const teen = await call("/api/auth/register", {
       body: {
         name: "Quinn Teen",
@@ -2172,8 +2224,14 @@ async function main() {
         guardianConsent: true,
       },
     });
-    assert(teen.status === 201 && teen.data.user.accountStatus === "pending_parent_consent" && String(teen.data.consentUrl).includes("/consent/"), `teen waits for a parent ${teen.status} ${teen.data.error ?? teen.data.user?.accountStatus}`);
-    const teenToken = String(teen.data.consentUrl).split("/consent/")[1];
+    assert(teen.status === 201 && teen.data.user.accountStatus === "pending_parent_consent" && !teen.data.consentUrl && !teen.data.user.consentUrl, `teen waits for a parent ${teen.status} ${teen.data.error ?? teen.data.user?.accountStatus}`);
+    const teenProfile = await call("/api/me", { token: teen.data.token });
+    assert(!teenProfile.data.user.consentUrl, "GET /api/me never returns a consent url");
+    const consentDb = new DatabaseSync(dbPath);
+    const teenTokenRow = consentDb.prepare("SELECT consent_token FROM users WHERE email = ?").get("quinn.teen@example.com") as { consent_token: string } | undefined;
+    consentDb.close();
+    const teenToken = String(teenTokenRow?.consent_token ?? "");
+    assert(teenToken.length > 10, "guardian consent token stays server-side");
     const before = await call("/api/search?scope=out&category=lawn&q=Quinn%20Teen", { token: mayaLogin });
     assert(!before.data.sitters.some((row: { name: string }) => row.name === "Quinn Teen"), "a pending teen is hidden from search");
     const consent = await call(`/api/consent/${teenToken}`);
@@ -2189,6 +2247,9 @@ async function main() {
     assert(!outsideTeen.data.sitters.some((row: { name: string }) => row.name === "Quinn Teen"), "a teen pro stays out of outside-circle search");
     const teenToggle = await call("/api/me", { method: "PATCH", token: teen.data.token, body: { discoverableOutsideCircles: true } });
     assert(teenToggle.status === 200 && teenToggle.data.user.discoverableOutsideCircles === false && teenToggle.data.user.minorPro === true, "a teen cannot turn on outside discovery");
+    const teenAge = teenProfile.data.user.age;
+    const teenAgePatch = await call("/api/me", { method: "PATCH", token: teen.data.token, body: { age: 21 } });
+    assert(teenAgePatch.status === 200 && teenAgePatch.data.user.age === teenAge, `PATCH /api/me cannot overwrite age ${teenAgePatch.data.user?.age}`);
     const vera = await call("/api/auth/register", {
       body: { name: "Vera Lane", email: "vera.lane@example.com", password: "reliakin1", role: "sitter", category: "lawn", ...adult },
     });
@@ -2206,8 +2267,12 @@ async function main() {
     assert(stillIn.data.sitters.some((row: { name: string }) => row.name === "Vera Lane"), "opting out keeps the pro inside their circle");
 
     const reset = await call("/api/auth/forgot", { body: { email: "ana@ocala.example" } });
-    assert(String(reset.data.previewUrl).includes("/reset?token="), "password reset preview");
-    const resetToken = new URL(reset.data.previewUrl).searchParams.get("token");
+    assert(reset.status === 200 && reset.data.ok === true && !reset.data.previewUrl && !JSON.stringify(reset.data).includes("/reset?token="), "password reset never returns a preview url");
+    const resetDb = new DatabaseSync(dbPath);
+    const resetMail = resetDb.prepare("SELECT body FROM mail_log WHERE recipient = ? AND body LIKE ? ORDER BY created_at DESC LIMIT 1").get("ana@ocala.example", "%/reset?token=%") as { body: string } | undefined;
+    resetDb.close();
+    const resetToken = String(resetMail?.body ?? "").match(/token=([a-f0-9]+)/)?.[1];
+    assert(resetToken, "password reset email is delivered server-side");
     const resetDone = await call("/api/auth/reset", { body: { token: resetToken, password: "reliakin" } });
     assert(resetDone.status === 200, `reset ${resetDone.data.error}`);
 

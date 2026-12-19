@@ -27,7 +27,9 @@ import {
   userById,
   circleFacingName,
 } from "./lib.ts";
+import { demoModeEnabled } from "./demo-mode.ts";
 import { mailerMode, sendMail } from "./mail.ts";
+import { ageInYears } from "../shared/age.ts";
 import {
   chargeTip,
   feePercentFor,
@@ -83,9 +85,11 @@ function present(user: UserRow, id: string) {
 }
 
 platform.post("/auth/forgot", h(async (req, res) => {
+  if (!demoModeEnabled() && mailerMode() === "console") {
+    throw new HttpError(503, "Password reset email isn't available right now.");
+  }
   const email = normalizeEmail(bodyOf(req).email);
   const user = email ? userByEmail(email) : undefined;
-  let preview: string | null = null;
   if (user && !user.deleted_at) {
     const token = randomBytes(24).toString("hex");
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -97,12 +101,10 @@ platform.post("/auth/forgot", h(async (req, res) => {
       subject: `Reset your ${brand.name} password`,
       text: `Open this link within an hour to choose a new password:\n\n${url}\n\nIf you didn't ask, ignore this email.`,
     });
-    if (mailerMode() === "console") preview = url;
   }
   res.json({
     ok: true,
     message: "If that email has an account, a reset link is on its way.",
-    previewUrl: preview,
   });
 }));
 
@@ -253,11 +255,20 @@ platform.put("/me/services", h((req, res) => {
   const category = requiredText(body.category, "Category", 40);
   const def = categoryBySlug(category);
   if (!def) throw new HttpError(400, "That service isn't in the catalog.");
+  const active = body.active === false ? 0 : 1;
+  const oauthWithoutDob =
+    (user.auth_provider === "google" || user.auth_provider === "apple") && !user.date_of_birth;
+  if (active && oauthWithoutDob) {
+    throw new HttpError(400, "Confirm your date of birth before activating services.");
+  }
   if (def.ageGate && body.ageConfirmed === true && user.age_confirmed !== 1) {
+    if (user.date_of_birth) {
+      const age = ageInYears(user.date_of_birth);
+      if (age === null || age < 18) throw new HttpError(400, "Babysitting providers need to be 18 or older.");
+    }
     run("UPDATE users SET age_confirmed = 1 WHERE id = ?", [user.id]);
     user.age_confirmed = 1;
   }
-  const active = body.active === false ? 0 : 1;
   if (active && def.ageGate) assertCanProvide({ ...user, age_confirmed: user.age_confirmed }, category);
   const fields = profileFields(category);
   const { errors, clean } = validateFields(fields, readDetails(body.profile));
@@ -288,7 +299,19 @@ platform.put("/me/services", h((req, res) => {
 
 platform.post("/me/age", h((req, res) => {
   const user = authed(req);
-  if (bodyOf(req).confirmed !== true) throw new HttpError(400, "Confirm you are 18 or older.");
+  const body = bodyOf(req);
+  if (body.confirmed !== true) throw new HttpError(400, "Confirm you are 18 or older.");
+  let dob = user.date_of_birth;
+  if (!dob) {
+    dob = String(body.dateOfBirth ?? "").trim();
+    const age = ageInYears(dob);
+    if (age === null) throw new HttpError(400, "Enter a real date of birth.");
+    if (age < 18) throw new HttpError(400, "Babysitting providers need to be 18 or older.");
+    run("UPDATE users SET date_of_birth = ?, age = ?, age_verified_at = ? WHERE id = ?", [dob, age, now(), user.id]);
+  } else {
+    const age = ageInYears(dob);
+    if (age === null || age < 18) throw new HttpError(400, "Babysitting providers need to be 18 or older.");
+  }
   run("UPDATE users SET age_confirmed = 1 WHERE id = ?", [user.id]);
   res.json({ ok: true });
 }));

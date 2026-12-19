@@ -1,4 +1,5 @@
 import { LICENSE_TYPES, normalizeLicenseNumber, normalizeLicenseType } from "../shared/credentials.ts";
+import { demoModeEnabled } from "./demo-mode.ts";
 
 export type DbprLookup = {
   licenseNumber: string;
@@ -244,14 +245,16 @@ export async function lookupFloridaLicense(licenseNumberRaw: unknown, licenseTyp
   if (!LICENSE_TYPES.length) {
     throw new Error("License types are unavailable.");
   }
-  if (demoLicenseFor(licenseNumber)) return demoLookup(licenseNumber, licenseType);
+  if (demoModeEnabled() && demoLicenseFor(licenseNumber)) return demoLookup(licenseNumber, licenseType);
   if (liveLookupEnabled()) {
     try {
       const live = await liveLookup(licenseNumber, licenseType);
       if (live && live.status !== "not_found") return live;
+      if (live && !demoModeEnabled()) return live;
     } catch {
       /* timeout or network errors fall through to not_found */
     }
   }
-  return demoLookup(licenseNumber, licenseType);
+  if (demoModeEnabled()) return demoLookup(licenseNumber, licenseType);
+  return lookupResult(licenseNumber, licenseType, null, "not_found", "live");
 }

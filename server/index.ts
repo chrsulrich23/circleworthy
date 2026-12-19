@@ -22,7 +22,7 @@ import { isCircleColor } from "../shared/circle-color.ts";
 import { circleGroup, circleIsSocial } from "../shared/groups.ts";
 import { cleanSmsPhone } from "../shared/qr.ts";
 import { exactEtaMessage, formatClockTime, normalizeClockTime } from "../shared/time.ts";
-import { changed, get, all, run, uid, now, migrate } from "./db.ts";
+import { changed, get, all, run, uid, now, migrate, transaction } from "./db.ts";
 import { resetDemo, seed } from "./seed.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
 import { appleReady } from "./apple.ts";
@@ -53,6 +53,7 @@ import {
   accountIsActive,
   agentBusinessIds,
   applySignupAge,
+  validateSignupAge,
   assertCanProvide,
   assertDate,
   assertTime,
@@ -280,51 +281,57 @@ app.post("/api/auth/register", h(async (req, res) => {
   if (role === "sitter" && categories.some((slug) => categoryBySlug(slug)?.ageGate) && !ageConfirmed) {
     throw new HttpError(400, "Babysitting providers confirm they are 18 or older.");
   }
+  validateSignupAge(role, email, body, categories);
+  const rateRaw = body.hourlyRateCents;
+  const rate = rateRaw === undefined || rateRaw === null || rateRaw === "" ? null : Number(rateRaw);
+  if (role === "sitter" && rate !== null && (!Number.isInteger(rate) || rate < 100)) {
+    throw new HttpError(400, "Enter an hourly rate of at least $1.");
+  }
+  let stripe = optionalText(body.stripeAccountId, 40) || null;
   const id = uid("usr");
-  const ts = now();
-  run(
-    `INSERT INTO users (id, email, password_hash, role, name, first_name, last_name, phone, auth_provider, age_confirmed, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'email', ?, ?)`,
-    [id, email, hashPassword(password), role, person.name, person.firstName, person.lastName, phone, ageConfirmed, ts],
-  );
   if (role === "sitter") {
-    const chosen = cleanSubServices(body.subServices);
-    for (const slug of categories) {
-      if (!categoryBySlug(slug)) continue;
-      const profile = slug === categories[0] && chosen.length ? JSON.stringify({ subServices: chosen }) : "{}";
-      run(
-        `INSERT INTO provider_services (id, user_id, category, profile_json, active, created_at) VALUES (?, ?, ?, ?, 1, ?)`,
-        [uid("svc"), id, slug, profile, ts],
-      );
-    }
-    const businessName = optionalText(body.businessName, 80) || null;
-    const license = optionalText(body.license, 160) || null;
-    const city = optionalText(body.city, 60) || null;
-    const rateRaw = body.hourlyRateCents;
-    const rate = rateRaw === undefined || rateRaw === null || rateRaw === "" ? null : Number(rateRaw);
-    if (rate !== null && (!Number.isInteger(rate) || rate < 100)) {
-      throw new HttpError(400, "Enter an hourly rate of at least $1.");
-    }
-    let stripe = optionalText(body.stripeAccountId, 40) || null;
     if (body.payout === "test" || stripe === "test") stripe = `acct_mock_${id.replace(/^usr_/, "").slice(0, 18)}`;
     if (stripe && !/^acct_[A-Za-z0-9_]+$/.test(stripe)) {
       throw new HttpError(400, "A Stripe Connect account id starts with acct_.");
     }
-    run(
-      `UPDATE users SET business_name = ?, company_name = ?, license_text = ?, phone = ?, city = ?, hourly_rate_cents = ?, stripe_account_id = ?
-       WHERE id = ?`,
-      [businessName, businessName, license, phone, city, rate, stripe, id],
-    );
-  } else if (optionalText(body.brokerage, 80) || optionalText(body.license, 160)) {
-    run("UPDATE users SET brokerage = ?, license_text = ? WHERE id = ?", [
-      optionalText(body.brokerage, 80) || null,
-      optionalText(body.license, 160) || null,
-      id,
-    ]);
   }
-  const aged = applySignupAge(id, role, body, categories);
+  const ts = now();
+  let aged: ReturnType<typeof applySignupAge> | undefined;
+  transaction(() => {
+    run(
+      `INSERT INTO users (id, email, password_hash, role, name, first_name, last_name, phone, auth_provider, age_confirmed, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'email', ?, ?)`,
+      [id, email, hashPassword(password), role, person.name, person.firstName, person.lastName, phone, ageConfirmed, ts],
+    );
+    if (role === "sitter") {
+      const chosen = cleanSubServices(body.subServices);
+      for (const slug of categories) {
+        if (!categoryBySlug(slug)) continue;
+        const profile = slug === categories[0] && chosen.length ? JSON.stringify({ subServices: chosen }) : "{}";
+        run(
+          `INSERT INTO provider_services (id, user_id, category, profile_json, active, created_at) VALUES (?, ?, ?, ?, 1, ?)`,
+          [uid("svc"), id, slug, profile, ts],
+        );
+      }
+      const businessName = optionalText(body.businessName, 80) || null;
+      const license = optionalText(body.license, 160) || null;
+      const city = optionalText(body.city, 60) || null;
+      run(
+        `UPDATE users SET business_name = ?, company_name = ?, license_text = ?, phone = ?, city = ?, hourly_rate_cents = ?, stripe_account_id = ?
+         WHERE id = ?`,
+        [businessName, businessName, license, phone, city, rate, stripe, id],
+      );
+    } else if (optionalText(body.brokerage, 80) || optionalText(body.license, 160)) {
+      run("UPDATE users SET brokerage = ?, license_text = ? WHERE id = ?", [
+        optionalText(body.brokerage, 80) || null,
+        optionalText(body.license, 160) || null,
+        id,
+      ]);
+    }
+    aged = applySignupAge(id, role, body, categories);
+  });
   const user = userById(id)!;
-  if (aged.pending && aged.guardianEmail && aged.consentUrl) {
+  if (aged?.pending && aged.guardianEmail && aged.consentUrl) {
     const trades = servicesOf(id).map((service) => service.name).join(", ") || "a service";
     await sendMail({
       to: aged.guardianEmail,
@@ -332,7 +339,7 @@ app.post("/api/auth/register", h(async (req, res) => {
       text: `${user.name} is ${aged.age} and wants to offer ${trades} on ${brand.name}.\n\nTheir profile stays inside the private circles that invite them. You are copied on booking requests. Any payout account has to be held by an adult.\n\nApprove the account:\n${aged.consentUrl}\n`,
     });
   }
-  res.status(201).json({ ...authBody(user), consentUrl: aged.consentUrl });
+  res.status(201).json(authBody(user));
 }));
 
 app.post("/api/auth/login", h((req, res) => {
@@ -404,23 +411,27 @@ app.post("/api/auth/magic/finish", h(async (req, res) => {
   if (!role) throw new HttpError(400, "Choose member or service pro.");
   const password = String(body.password ?? "");
   if (password && password.length < 8) throw new HttpError(400, "Use at least 8 characters for the password.");
+  validateSignupAge(role, link.email, body, []);
   const id = uid("usr");
-  run(
-    `INSERT INTO users (id, email, password_hash, role, name, first_name, last_name, phone, auth_provider, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'email', ?)`,
-    [id, link.email, password ? hashPassword(password) : null, role, person.name, person.firstName, person.lastName, phone, now()],
-  );
-  const aged = applySignupAge(id, role, body, []);
-  run("DELETE FROM magic_links WHERE token = ?", [token]);
+  let aged: ReturnType<typeof applySignupAge> | undefined;
+  transaction(() => {
+    run(
+      `INSERT INTO users (id, email, password_hash, role, name, first_name, last_name, phone, auth_provider, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'email', ?)`,
+      [id, link.email, password ? hashPassword(password) : null, role, person.name, person.firstName, person.lastName, phone, now()],
+    );
+    aged = applySignupAge(id, role, body, []);
+    run("DELETE FROM magic_links WHERE token = ?", [token]);
+  });
   const user = userById(id)!;
-  if (aged.pending && aged.guardianEmail && aged.consentUrl) {
+  if (aged?.pending && aged.guardianEmail && aged.consentUrl) {
     await sendMail({
       to: aged.guardianEmail,
       subject: `Approve ${user.name}'s ${brand.name} account`,
       text: `${user.name} is ${aged.age} and wants to join ${brand.name} as a service pro.\n\nApprove the account:\n${aged.consentUrl}\n`,
     });
   }
-  res.status(201).json({ ...authBody(user), consentUrl: aged.consentUrl });
+  res.status(201).json(authBody(user));
 }));
 
 app.get("/api/auth/google", h((req, res) => {
@@ -491,6 +502,7 @@ app.get("/api/auth/google/callback", h(async (req, res) => {
 }));
 
 app.post("/api/auth/google/demo", h((_req, res) => {
+  if (!demoModeEnabled()) throw new HttpError(403, "Demo sign-in is disabled.");
   const user = userByEmail("maya@ocala.example");
   if (!user) throw new HttpError(500, "The demo Google account is missing.");
   res.json({
@@ -640,13 +652,6 @@ app.patch("/api/me", requireAuth, h(async (req, res) => {
       set("business_name", company);
     }
     if (!careOnly && "website" in body) set("website", websiteValue(body.website));
-    if ("age" in body) {
-      const age = body.age === null || body.age === "" ? null : Number(body.age);
-      if (age !== null && (!Number.isInteger(age) || age < 16 || age > 90)) {
-        throw new HttpError(400, "Enter an age between 16 and 90.");
-      }
-      set("age", age);
-    }
     if ("pricingMode" in body || "hourlyRateCents" in body || "priceMinCents" in body || "priceMaxCents" in body || "estimateNote" in body) {
       let modeRaw = "pricingMode" in body ? body.pricingMode : user.pricing_mode;
       if (careOnly && modeRaw === "estimate") modeRaw = "hourly";
@@ -713,23 +718,28 @@ app.patch("/api/me", requireAuth, h(async (req, res) => {
       throw new HttpError(403, "Babysitters do not use license, insurance, or InspectBid tools.");
     }
     if (!proIsMinor(user)) {
+      let licenseChanged = false;
       if (!careOnly && "licenseNumber" in body) {
         const next = optionalText(body.licenseNumber, 40) || null;
         set("license_number", next);
-        if ((user.license_number || "") !== (next || "")) {
-          set("license_verified", 0);
-          set("license_verified_at", null);
-          set("license_status", null);
-        }
+        if ((user.license_number || "") !== (next || "")) licenseChanged = true;
       }
-      if (!careOnly && "licenseType" in body) set("license_type", optionalText(body.licenseType, 8).toUpperCase() || null);
+      if (!careOnly && "licenseType" in body) {
+        const nextType = optionalText(body.licenseType, 8).toUpperCase() || null;
+        set("license_type", nextType);
+        if ((user.license_type || "") !== (nextType || "")) licenseChanged = true;
+      }
+      if (licenseChanged) {
+        set("license_verified", 0);
+        set("license_verified_at", null);
+        set("license_status", null);
+      }
       if (!careOnly && "inspectbidOptIn" in body) set("inspectbid_opt_in", flag(body.inspectbidOptIn));
       if (!careOnly && "licenseState" in body) {
         const state = optionalText(body.licenseState, 2).toUpperCase();
         if (state && !/^[A-Z]{2}$/.test(state)) throw new HttpError(400, "Use a two-letter state, like FL.");
         set("license_state", state || null);
       }
-      if (!careOnly && "insured" in body) set("insured", flag(body.insured));
       if (!careOnly && "insuranceCarrier" in body) set("insurance_carrier", optionalText(body.insuranceCarrier, 80) || null);
       if (!careOnly && "priceRangeLabel" in body) set("price_range_label", optionalText(body.priceRangeLabel, 80) || null);
       if (!careOnly && "freeEstimates" in body) set("free_estimates", flag(body.freeEstimates));
@@ -1470,13 +1480,14 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     license_verified: number;
     license_type: string | null;
     coi_expires_on: string | null;
+    coi_status: string | null;
   }>(
     `SELECT u.id, u.name, u.photo_url, u.hourly_rate_cents, u.pricing_mode, u.price_min_cents, u.price_max_cents,
             u.estimate_note, u.service_area_json, u.account_status, u.role,
             u.company_name, u.business_name,
             u.date_of_birth, u.guardian_consent_status, u.facebook_url, u.instagram_url, u.license_number,
             u.insured, u.price_range_label, u.free_estimates, u.typical_reply_label,
-            u.license_verified, u.license_type, u.coi_expires_on,
+            u.license_verified, u.license_type, u.coi_expires_on, u.coi_status,
             cp.note, cp.added_by, cp.shared_from_club_id, src.name AS shared_from_name
      FROM club_providers cp
      JOIN users u ON u.id = cp.provider_id

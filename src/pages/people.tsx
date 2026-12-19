@@ -728,7 +728,6 @@ export function ProfilePage() {
         Object.assign(body, {
           bio: form.bio,
           ...(profile.careOnly ? {} : { companyName: form.companyName, website: form.website }),
-          age: form.age ? Number(form.age) : null,
           pricingMode: mode,
           estimateNote: mode === "estimate" ? form.estimateNote : "",
           maxKids: Number(form.maxKids || 1),
@@ -752,7 +751,6 @@ export function ProfilePage() {
             insuranceCarrier: form.carrier,
             priceRangeLabel: form.priceRange,
             typicalReplyLabel: form.replyLabel,
-            insured: flags.insured,
             freeEstimates: flags.freeEstimates,
           });
         } else if (adult) {
@@ -1007,9 +1005,10 @@ export function ProfilePage() {
                     <label className="field"><span>License state</span><input value={form.licenseState ?? ""} onChange={(event) => set("licenseState", event.target.value)} placeholder="FL" /></label>
                     <p className="small muted">Your license number lives in Florida license and insurance below, so it stays in one place.</p>
                     <div className="checks">
-                      <label className="check"><input type="checkbox" checked={flags.insured} onChange={(event) => setFlags({ ...flags, insured: event.target.checked })} />Insured</label>
                       <label className="check"><input type="checkbox" checked={flags.freeEstimates} onChange={(event) => setFlags({ ...flags, freeEstimates: event.target.checked })} />Free estimates</label>
                     </div>
+                    {user.coiStatus === "pending" && <p className="notice" data-testid="coi-pending-note">COI uploaded — pending review</p>}
+                    {user.insuredThrough && <p className="small muted">{user.insuredThrough}</p>}
                     <label className="field"><span>Insurance carrier</span><input value={form.carrier ?? ""} onChange={(event) => set("carrier", event.target.value)} placeholder="Optional" /></label>
                     <label className="field"><span>Ballpark price</span><input value={form.priceRange ?? ""} onChange={(event) => set("priceRange", event.target.value)} placeholder="$150–$450 typical" /></label>
                   </>
