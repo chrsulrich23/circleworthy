@@ -107,6 +107,9 @@ import {
   userByEmail,
   userById,
   userDto,
+  shownMemberName,
+  shownMemberNameById,
+  circleFacingName,
   companyLabel,
   websiteValue,
   weekdayOf,
@@ -510,10 +513,12 @@ app.get("/api/me", requireAuth, (req, res) => {
     stars: number;
     body: string;
     created_at: string;
+    author_id: string;
     author_name: string;
     author_role: string;
+    short_name_only: number;
   }>(
-    `SELECT r.id, r.stars, r.body, r.created_at, u.name AS author_name, u.role AS author_role
+    `SELECT r.id, r.stars, r.body, r.created_at, r.author_id, u.name AS author_name, u.role AS author_role, u.short_name_only
      FROM reviews r JOIN users u ON u.id = r.author_id
      WHERE r.subject_id = ? ORDER BY r.created_at DESC`,
     [user.id],
@@ -522,7 +527,12 @@ app.get("/api/me", requireAuth, (req, res) => {
     stars: row.stars,
     body: row.body,
     createdAt: row.created_at,
-    authorName: row.author_name,
+    authorName: shownMemberName(user.id, {
+      id: row.author_id,
+      name: row.author_name,
+      role: row.author_role,
+      short_name_only: row.short_name_only,
+    }),
     authorRole: row.author_role,
   }));
   res.json({
@@ -570,6 +580,10 @@ app.patch("/api/me", requireAuth, h(async (req, res) => {
     params.push(value);
   };
   if ("name" in body) set("name", requiredText(body.name, "Name", 80));
+  if ("shortNameOnly" in body) {
+    if (user.role !== "parent") throw new HttpError(403, "Short names are a member privacy option.");
+    set("short_name_only", body.shortNameOnly === true || body.shortNameOnly === 1 || body.shortNameOnly === "1" ? 1 : 0);
+  }
   if ("phone" in body) set("phone", optionalText(body.phone, 40) || null);
   if ("address" in body) set("address", optionalText(body.address, 120) || null);
   if ("city" in body) set("city", optionalText(body.city, 60) || null);
@@ -1036,7 +1050,7 @@ app.get("/api/home", requireAuth, (req, res) => {
     user: userDto(user, "self"),
     children: user.role === "parent" ? childrenOf(user.id) : [],
     clubs,
-    overlaps: user.role === "sitter" ? [] : overlapsFor(clubs),
+    overlaps: user.role === "sitter" ? [] : overlapsFor(clubs, user),
     bookings,
     offerings,
     activity,
@@ -1059,7 +1073,7 @@ app.post("/api/demo/reset", h((req, res) => {
 app.get("/api/clubs", requireAuth, (req, res) => {
   const user = me(req);
   const clubs = clubsFor(user);
-  res.json({ clubs, overlaps: user.role === "sitter" ? [] : overlapsFor(clubs) });
+  res.json({ clubs, overlaps: user.role === "sitter" ? [] : overlapsFor(clubs, user) });
 });
 
 app.post("/api/clubs", requireAuth, h((req, res) => {
@@ -1295,15 +1309,19 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         hide_profile: number;
         referrer_id: string | null;
         referrer_name: string | null;
+        referrer_role: string | null;
+        referrer_short_name_only: number | null;
         role: UserRow["role"];
+        short_name_only: number;
         date_of_birth: string | null;
         guardian_consent_status: string | null;
         facebook_url: string | null;
         instagram_url: string | null;
         created_at: string;
       }>(
-        `SELECT u.id, u.name, u.photo_url, u.city, u.role, u.date_of_birth, u.guardian_consent_status,
-                u.facebook_url, u.instagram_url, u.created_at, cm.is_admin, cm.hide_profile, cm.referrer_id, ref.name AS referrer_name
+        `SELECT u.id, u.name, u.photo_url, u.city, u.role, u.short_name_only, u.date_of_birth, u.guardian_consent_status,
+                u.facebook_url, u.instagram_url, u.created_at, cm.is_admin, cm.hide_profile, cm.referrer_id,
+                ref.name AS referrer_name, ref.role AS referrer_role, ref.short_name_only AS referrer_short_name_only
          FROM club_members cm
          JOIN users u ON u.id = cm.user_id
          LEFT JOIN users ref ON ref.id = cm.referrer_id
@@ -1315,14 +1333,24 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         const minor = proIsMinor(row);
         return {
           id: row.id,
-          name: row.name,
+          name: shownMemberName(user.id, row),
           profileHidden: row.hide_profile === 1,
           photoUrl: row.photo_url,
           city: row.city,
           isAdmin: row.is_admin === 1,
           facebookUrl: minor ? null : row.facebook_url,
           instagramUrl: minor ? null : row.instagram_url,
-          referredBy: row.referrer_id ? { id: row.referrer_id, name: row.referrer_name } : null,
+          referredBy: row.referrer_id
+            ? {
+                id: row.referrer_id,
+                name: shownMemberName(user.id, {
+                  id: row.referrer_id,
+                  name: row.referrer_name,
+                  role: row.referrer_role,
+                  short_name_only: row.referrer_short_name_only,
+                }),
+              }
+            : null,
           createdAt: row.created_at,
         };
       });
@@ -1336,8 +1364,8 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     ]).map((row) => row.provider_id),
   );
   if (!proViewer) {
-    for (const vouch of all<{ provider_id: string; voucher_id: string; body: string; name: string; price_sentiment: string | null }>(
-      `SELECT v.provider_id, v.voucher_id, v.body, v.price_sentiment, u.name
+    for (const vouch of all<{ provider_id: string; voucher_id: string; body: string; name: string; role: string; short_name_only: number; price_sentiment: string | null }>(
+      `SELECT v.provider_id, v.voucher_id, v.body, v.price_sentiment, u.name, u.role, u.short_name_only
        FROM vouches v JOIN users u ON u.id = v.voucher_id
        WHERE v.club_id = ?
        ORDER BY v.created_at DESC`,
@@ -1345,7 +1373,9 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     )) {
       const list = vouchesByProvider.get(vouch.provider_id) ?? [];
       list.push({
-        name: nameHidden(vouch.voucher_id) ? "A circle member" : vouch.name,
+        name: nameHidden(vouch.voucher_id)
+          ? "A circle member"
+          : shownMemberName(user.id, { id: vouch.voucher_id, name: vouch.name, role: vouch.role, short_name_only: vouch.short_name_only }),
         priceSentiment: vouch.price_sentiment,
         body: vouch.body,
         mine: vouch.voucher_id === user.id,
@@ -1355,15 +1385,19 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
   }
   const flagsByProvider = new Map<string, { name: string; note: string; createdAt: string }[]>();
   if (adminViewer) {
-    for (const flag of all<{ provider_id: string; note: string; created_at: string; name: string }>(
-      `SELECT f.provider_id, f.note, f.created_at, u.name
+    for (const flag of all<{ provider_id: string; user_id: string; note: string; created_at: string; name: string; role: string; short_name_only: number }>(
+      `SELECT f.provider_id, f.user_id, f.note, f.created_at, u.name, u.role, u.short_name_only
        FROM pro_flags f JOIN users u ON u.id = f.user_id
        WHERE f.club_id = ?
        ORDER BY f.created_at DESC`,
       [providerSource.id],
     )) {
       const list = flagsByProvider.get(flag.provider_id) ?? [];
-      list.push({ name: flag.name, note: flag.note, createdAt: flag.created_at });
+      list.push({
+        name: shownMemberName(user.id, { id: flag.user_id, name: flag.name, role: flag.role, short_name_only: flag.short_name_only }),
+        note: flag.note,
+        createdAt: flag.created_at,
+      });
       flagsByProvider.set(flag.provider_id, list);
     }
   }
@@ -1551,7 +1585,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         name: row.display_name || "A pro",
         photoUrl: row.photo_url,
         phone: row.phone,
-        by: nameHidden(row.author_id) ? "A circle member" : row.author_name,
+        by: nameHidden(row.author_id) ? "A circle member" : shownMemberNameById(user.id, row.author_id, row.author_name),
       });
       recommendations.set(row.post_id, list);
     }
@@ -1565,7 +1599,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     createdAt: row.created_at,
     author: nameHidden(row.author_id)
       ? { id: null, name: "A circle member", photoUrl: null }
-      : { id: row.author_id, name: row.name, photoUrl: row.photo_url },
+      : { id: row.author_id, name: shownMemberNameById(user.id, row.author_id, row.name), photoUrl: row.photo_url },
     recommendations: recommendations.get(row.id) ?? [],
   }));
   const invites = canInvite(user, club)
@@ -1609,8 +1643,8 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       )
     : undefined;
   const invited = proViewer
-    ? get<{ name: string | null }>(
-        `SELECT inv.name AS name
+    ? get<{ id: string | null; name: string | null }>(
+        `SELECT inv.id AS id, inv.name AS name
          FROM club_providers cp
          LEFT JOIN users inv ON inv.id = cp.added_by
          WHERE cp.club_id = ? AND cp.provider_id = ?`,
@@ -1618,13 +1652,13 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       )
     : null;
   const endorsements = proViewer
-    ? all<{ name: string; body: string }>(
-        `SELECT u.name, v.body
+    ? all<{ id: string; name: string; body: string }>(
+        `SELECT u.id, u.name, v.body
          FROM vouches v JOIN users u ON u.id = v.voucher_id
          WHERE v.club_id = ? AND v.provider_id = ?
          ORDER BY v.created_at`,
         [providerSource.id, user.id],
-      )
+      ).map((row) => ({ ...row, name: shownMemberNameById(user.id, row.id, row.name) }))
     : [];
   const myJobs = proViewer
     ? loadBookings(
@@ -1661,7 +1695,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     isAdmin: isAdmin(user.id, club.id) && !proViewer,
     memberCount: proViewer ? memberCount : hiddenPeople ? null : members.length,
     customersServedCount,
-    invitedBy: proViewer ? (invited?.name ? { name: invited.name } : null) : undefined,
+    invitedBy: proViewer ? (invited?.name ? { name: shownMemberNameById(user.id, invited.id, invited.name) } : null) : undefined,
     myVouches: proViewer ? endorsements : undefined,
     myJobs: proViewer ? myJobs : undefined,
     completed: circleShowcase(club.id, user).map(({ memberId, ...job }) =>
@@ -1788,7 +1822,7 @@ app.get("/api/clubs/:id/notes", requireAuth, h((req, res) => {
     canDelete: row.author_id === user.id || isAdmin(user.id, club.id),
     author: noteNameHidden(row.author_id)
       ? { id: null, name: "A circle member", photoUrl: null }
-      : { id: row.author_id, name: row.name, photoUrl: row.photo_url },
+      : { id: row.author_id, name: shownMemberNameById(user.id, row.author_id, row.name), photoUrl: row.photo_url },
     pro: row.provider_id && row.pro_name ? { id: row.provider_id, name: row.pro_name } : null,
   }));
   res.json({ notes });
@@ -1807,7 +1841,7 @@ app.post("/api/clubs/:id/notes", requireAuth, h((req, res) => {
     "INSERT INTO circle_notes (id, club_id, author_id, provider_id, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [id, club.id, user.id, providerId, text, ts, ts],
   );
-  notifyClub(club.id, `${user.name} left a members-only note in ${club.name}.`, `/clubs/${club.id}`, { except: user.id });
+  notifyClub(club.id, `${circleFacingName(user)} left a members-only note in ${club.name}.`, `/clubs/${club.id}`, { except: user.id });
   res.status(201).json({ id });
 }));
 
@@ -1864,7 +1898,7 @@ app.post("/api/clubs/:id/posts", requireAuth, h((req, res) => {
     category,
     now(),
   ]);
-  notifyClub(club.id, `${user.name} posted in ${club.name}.`, `/clubs/${club.id}/posts/${id}`, { except: user.id });
+  notifyClub(club.id, `${circleFacingName(user)} posted in ${club.name}.`, `/clubs/${club.id}/posts/${id}`, { except: user.id });
   res.status(201).json({ id });
 }));
 
@@ -1919,7 +1953,7 @@ app.get("/api/clubs/:id/posts/:postId", requireAuth, h((req, res) => {
     name: row.display_name || "A pro",
     photoUrl: row.photo_url,
     phone: row.phone,
-    by: nameHidden(row.author_id) ? "A circle member" : row.author_name,
+    by: nameHidden(row.author_id) ? "A circle member" : shownMemberNameById(user.id, row.author_id, row.author_name),
   }));
   const comments = all<{ id: string; body: string; created_at: string; author_id: string; name: string; photo_url: string | null }>(
     `SELECT c.id, c.body, c.created_at, c.author_id, u.name, u.photo_url
@@ -1932,7 +1966,7 @@ app.get("/api/clubs/:id/posts/:postId", requireAuth, h((req, res) => {
     createdAt: row.created_at,
     author: nameHidden(row.author_id)
       ? { id: null, name: "A circle member", photoUrl: null }
-      : { id: row.author_id, name: row.name, photoUrl: row.photo_url },
+      : { id: row.author_id, name: shownMemberNameById(user.id, row.author_id, row.name), photoUrl: row.photo_url },
   }));
   const providers = all<{ id: string; name: string; category: string | null }>(
     `SELECT u.id, u.name, (
@@ -1952,7 +1986,7 @@ app.get("/api/clubs/:id/posts/:postId", requireAuth, h((req, res) => {
       createdAt: post.created_at,
       author: nameHidden(post.author_id)
         ? { id: null, name: "A circle member", photoUrl: null }
-        : { id: post.author_id, name: post.name, photoUrl: post.photo_url },
+        : { id: post.author_id, name: shownMemberNameById(user.id, post.author_id, post.name), photoUrl: post.photo_url },
       recommendations,
       comments,
     },
@@ -1977,7 +2011,7 @@ app.post("/api/clubs/:id/posts/:postId/comments", requireAuth, h((req, res) => {
     text,
     now(),
   ]);
-  notifyClub(club.id, `${user.name} replied in ${club.name}.`, `/clubs/${club.id}/posts/${post.id}`, { except: user.id });
+  notifyClub(club.id, `${circleFacingName(user)} replied in ${club.name}.`, `/clubs/${club.id}/posts/${post.id}`, { except: user.id });
   res.status(201).json({ id });
 }));
 
@@ -2006,7 +2040,7 @@ app.post("/api/clubs/:id/posts/:postId/recommendations", requireAuth, h(async (r
         "INSERT INTO club_providers (id, club_id, provider_id, added_by, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         [uid("prov"), club.id, provider.id, user.id, "Recommended in the circle.", now()],
       );
-      notify(provider.id, `${user.name} recommended you in ${club.name}.`, `/clubs/${club.id}`);
+      notify(provider.id, `${circleFacingName(user)} recommended you in ${club.name}.`, `/clubs/${club.id}`);
     }
   } else {
     if (!displayName || displayName.length < 2) throw new HttpError(400, "Enter the pro's name.");
@@ -2020,9 +2054,9 @@ app.post("/api/clubs/:id/posts/:postId/recommendations", requireAuth, h(async (r
       if (!isProvider(match.id, club.id)) {
         run(
           "INSERT INTO club_providers (id, club_id, provider_id, added_by, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-          [uid("prov"), club.id, match.id, user.id, `Recommended by ${user.name}.`, now()],
+          [uid("prov"), club.id, match.id, user.id, `Recommended by ${circleFacingName(user)}.`, now()],
         );
-        notify(match.id, `${user.name} recommended you in ${club.name}.`, `/clubs/${club.id}`);
+        notify(match.id, `${circleFacingName(user)} recommended you in ${club.name}.`, `/clubs/${club.id}`);
       }
     } else {
       await createInvite({
@@ -2189,10 +2223,10 @@ async function createInvite(input: {
   const url = `${publicOrigin()}/invite/${token}`;
   const serviceName = service ? categoryBySlug(service)?.name ?? null : null;
   const sampleMessage = input.role === "sitter"
-    ? proInviteMessage(input.club.name, input.user.name, url, input.name, serviceName, note)
+    ? proInviteMessage(input.club.name, circleFacingName(input.user), url, input.name, serviceName, note)
     : privateClub(input.club.kind)
       ? businessInviteMessage(input.club.business_name || input.club.name, url)
-      : sampleInvite(input.club.name, input.user.name, url, input.name);
+      : sampleInvite(input.club.name, circleFacingName(input.user), url, input.name);
   if (input.email) {
     await sendMail({
       to: input.email,
@@ -2377,7 +2411,10 @@ app.get("/api/invites/:token", (req, res) => {
     business_name: string | null;
     join_policy: string | null;
   }>("SELECT name, city, area, kind, business_name, join_policy FROM clubs WHERE id = ?", [invite.club_id]);
-  const inviter = get<{ name: string }>("SELECT name FROM users WHERE id = ?", [invite.created_by]);
+  const inviter = get<{ id: string; name: string; role: string; short_name_only: number }>(
+    "SELECT id, name, role, short_name_only FROM users WHERE id = ?",
+    [invite.created_by],
+  );
   const memberCount = Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM club_members WHERE club_id = ?", [invite.club_id])?.n ?? 0);
   const providerCount = Number(
     get<{ n: number }>("SELECT COUNT(*) AS n FROM club_providers WHERE club_id = ?", [invite.club_id])?.n ?? 0,
@@ -2397,7 +2434,7 @@ app.get("/api/invites/:token", (req, res) => {
     serviceName: invite.service ? categoryBySlug(invite.service)?.name ?? null : null,
     ageGate: Boolean(invite.service && categoryBySlug(invite.service)?.ageGate),
     note: invite.note,
-    inviterName: inviter?.name ?? "A member",
+    inviterName: inviter ? circleFacingName(inviter) : "A member",
     memberCount,
     providerCount,
     joinPolicy: club?.join_policy === "approval" ? "approval" : "auto",
@@ -2433,7 +2470,7 @@ app.post("/api/invites/:token/accept", requireAuth, h((req, res) => {
        ON CONFLICT(club_id, user_id) DO UPDATE SET status = 'pending', invite_id = excluded.invite_id, created_at = excluded.created_at, decided_at = NULL, decided_by = NULL`,
       [uid("req"), club.id, user.id, invite.id, now()],
     );
-    notifyClub(club.id, `${user.name} asked to join ${club.name}.`, `/clubs/${club.id}`, { except: user.id });
+    notifyClub(club.id, `${circleFacingName(user)} asked to join ${club.name}.`, `/clubs/${club.id}`, { except: user.id });
     res.json({ clubId: club.id, pending: true });
     return;
   }
@@ -2463,7 +2500,7 @@ app.post("/api/invites/:token/accept", requireAuth, h((req, res) => {
       );
     }
   }
-  notifyClub(club.id, `${user.name} joined ${club.name}.`, `/clubs/${club.id}`, { except: user.id, sitters: true });
+  notifyClub(club.id, `${circleFacingName(user)} joined ${club.name}.`, `/clubs/${club.id}`, { except: user.id, sitters: true });
   res.json({ clubId: club.id, pending: false, referrerId: invite.referrer_id });
 }));
 
@@ -2487,7 +2524,7 @@ app.post("/api/clubs/:id/share", requireAuth, h(async (req, res) => {
     [uid("share"), parent.id, token, user.id, email, now(), expires],
   );
   const url = `${publicOrigin()}/share/${token}`;
-  const text = `${user.name} shared the pros trusted by ${parent.business_name || parent.name}.\n\n${url}`;
+  const text = `${circleFacingName(user)} shared the pros trusted by ${parent.business_name || parent.name}.\n\n${url}`;
   if (email) await sendMail({ to: email, subject: `Pros trusted by ${parent.business_name || parent.name}`, text });
   res.status(201).json({ url, token });
 }));
@@ -2502,7 +2539,10 @@ app.get("/api/shares/:token", (req, res) => {
     return;
   }
   const club = loadClub(link.club_id);
-  const agent = get<{ name: string }>("SELECT name FROM users WHERE id = ?", [link.created_by]);
+  const agent = get<{ id: string; name: string; role: string; short_name_only: number }>(
+    "SELECT id, name, role, short_name_only FROM users WHERE id = ?",
+    [link.created_by],
+  );
   const providers = all<{
     id: string;
     name: string;
@@ -2540,7 +2580,7 @@ app.get("/api/shares/:token", (req, res) => {
   res.json({
     clubName: club.name,
     businessName: club.business_name,
-    sharedBy: agent?.name ?? "An agent",
+    sharedBy: agent ? circleFacingName(agent) : "An agent",
     providers,
   });
 });
@@ -2595,7 +2635,7 @@ app.post("/api/clubs/:id/providers", requireAuth, h((req, res) => {
       now(),
     ],
   );
-  notify(provider.id, `${user.name} added you to ${destination.name}.`, `/clubs/${destination.id}`);
+  notify(provider.id, `${circleFacingName(user)} added you to ${destination.name}.`, `/clubs/${destination.id}`);
   res.status(201).json({ ok: true });
 }));
 
@@ -2655,7 +2695,7 @@ app.delete("/api/clubs/:id/providers/:providerId", requireAuth, h((req, res) => 
   if (!row) throw new HttpError(404, "That pro isn't in this circle.");
   const provider = userById(req.params.providerId);
   dropFromCircle(roster.id, req.params.providerId);
-  if (provider) notify(provider.id, `${user.name} removed you from ${roster.name}. Your profile and your other circles are unchanged.`, `/sitters/${provider.id}`);
+  if (provider) notify(provider.id, `${circleFacingName(user)} removed you from ${roster.name}. Your profile and your other circles are unchanged.`, `/sitters/${provider.id}`);
   res.json({ ok: true, removed: true });
 }));
 
@@ -2723,7 +2763,7 @@ app.post("/api/clubs/:id/providers/:providerId/flag", requireAuth, h((req, res) 
   const admins = all<{ id: string }>("SELECT user_id AS id FROM club_members WHERE club_id = ? AND is_admin = 1", [roster.id]);
   for (const admin of admins) {
     if (admin.id === user.id) continue;
-    notify(admin.id, `${user.name} flagged ${provider?.name ?? "a pro"} in ${roster.name}: ${note}`, `/clubs/${roster.id}`);
+    notify(admin.id, `${circleFacingName(user)} flagged ${provider?.name ?? "a pro"} in ${roster.name}: ${note}`, `/clubs/${roster.id}`);
   }
   res.json({ ok: true });
 }));
@@ -3085,7 +3125,7 @@ function checkInsFor(providerId: string, viewer: UserRow) {
       hireAgain: row.hire_again === 1,
       body: row.body,
       createdAt: row.created_at,
-      authorName: hide ? "A customer" : row.author_name,
+      authorName: hide ? "A customer" : shownMemberNameById(viewer.id, row.author_id, row.author_name),
     };
   });
 }
@@ -3135,7 +3175,7 @@ app.get("/api/sitters/:id", requireAuth, h((req, res) => {
       body: row.body,
       createdAt: row.created_at,
       authorId: hide ? null : row.author_id,
-      authorName: hide ? "A client" : row.author_name,
+      authorName: hide ? "A client" : shownMemberNameById(user.id, row.author_id, row.author_name),
       photoUrl: isCareCategory(row.booking_category) || providerIsCareOnly(sitter.id) ? null : row.photo_url,
     };
   });
@@ -3846,9 +3886,12 @@ app.get("/invite/:token", (req, res, next) => {
   let description = "Trusted local pros, shared by people you know.";
   if (invite) {
     const club = get<{ name: string }>("SELECT name FROM clubs WHERE id = ?", [invite.club_id]);
-    const inviter = get<{ name: string }>("SELECT name FROM users WHERE id = ?", [invite.created_by]);
+    const inviter = get<{ id: string; name: string; role: string; short_name_only: number }>(
+      "SELECT id, name, role, short_name_only FROM users WHERE id = ?",
+      [invite.created_by],
+    );
     const clubName = club?.name || "a circle";
-    const inviterName = inviter?.name || "Someone";
+    const inviterName = inviter ? circleFacingName(inviter) : "Someone";
     const pro = invite.intended_role === "sitter";
     title = pro
       ? `${inviterName} invited you as a trusted pro to ${clubName} — ${brand.name}`

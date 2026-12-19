@@ -28,6 +28,7 @@ import { VouchForm } from "../vouch-form";
 import { priceSentimentLabel } from "../../shared/vouch";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
 import { PermitLookup } from "../permit-lookup";
+import { formatPublicMemberName } from "../../shared/member-name";
 
 type SitterCard = User & {
   inMyClubs: boolean;
@@ -617,6 +618,7 @@ export function ProfilePage() {
   const [saved, setSaved] = useState(false);
   const [kid, setKid] = useState({ name: "", age: "", gender: "", allergies: "", medications: "", notes: "", bedtime: "" });
   const [kidsChoice, setKidsChoice] = useState<boolean | null>(null);
+  const [shortNameSaved, setShortNameSaved] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [circles, setCircles] = useState<{ clubs: ClubSummary[]; overlaps: ClusterOverlap[] } | null>(null);
   useEffect(() => {
@@ -897,6 +899,38 @@ export function ProfilePage() {
             <label className="field"><span>Facebook profile or page</span><input value={form.facebook ?? ""} onChange={(event) => set("facebook", event.target.value)} placeholder="https://facebook.com/your-page" /></label>
             <label className="field"><span>Instagram profile</span><input value={form.instagram ?? ""} onChange={(event) => set("instagram", event.target.value)} placeholder="@yourhandle" /></label>
           </>
+        )}
+        {user.role === "parent" && (
+          <div className="card discover-row" data-testid="short-name-toggle">
+            <label htmlFor="short-name-toggle">
+              <strong>Show first name + last initial only</strong>
+              <span className="muted small" style={{ display: "block" }} data-testid="short-name-preview">
+                Shows as {formatPublicMemberName(user.name, true)} to other members in your circles instead of your full name.
+              </span>
+              {shortNameSaved && <span className="success small" data-testid="short-name-saved">Saved.</span>}
+            </label>
+            <span className="switch">
+              <input
+                id="short-name-toggle"
+                data-testid="short-name-toggle-input"
+                type="checkbox"
+                aria-label="Show first name + last initial only"
+                checked={user.shortNameOnly === true}
+                onChange={async (event) => {
+                  setError(null);
+                  setShortNameSaved(false);
+                  try {
+                    await api("/api/me", { method: "PATCH", body: { shortNameOnly: event.target.checked } });
+                    await refresh();
+                    setShortNameSaved(true);
+                  } catch (err) {
+                    setError(messageOf(err));
+                  }
+                }}
+              />
+              <span />
+            </span>
+          </div>
         )}
         {user.role === "parent" && (
           <label className="field"><span>Household</span>

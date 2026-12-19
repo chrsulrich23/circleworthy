@@ -314,6 +314,7 @@ export function migrate() {
   ensureColumn("users", "guardian_consented_at", "TEXT");
   ensureColumn("users", "consent_token", "TEXT");
   ensureColumn("users", "discoverable_outside_circles", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn("users", "short_name_only", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("users", "facebook_url", "TEXT");
   ensureColumn("users", "instagram_url", "TEXT");
   ensureColumn("users", "license_number", "TEXT");

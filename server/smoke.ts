@@ -16,6 +16,7 @@ import { coiState, insuredThroughLabel } from "../shared/credentials.ts";
 import { prosMatchingTrade } from "../shared/quote.ts";
 import { canUseRepairQuotes } from "../shared/repair-quotes.ts";
 import { timeGreeting } from "../shared/time.ts";
+import { formatPublicMemberName } from "../shared/member-name.ts";
 import { assertCircleClusterUi } from "./cluster-ui.ts";
 
 const require = createRequire(import.meta.url);
@@ -505,6 +506,10 @@ async function main() {
     await ready();
     await assertMigrateAgain();
     const health = await call("/api/health");
+    assert(formatPublicMemberName("Chris Ulrich", true) === "Chris U.", "short name uses first name and last initial");
+    assert(formatPublicMemberName("  Chris   Ulrich  ", true) === "Chris U.", "short name trims extra whitespace");
+    assert(formatPublicMemberName("Madonna", true) === "Madonna", "single-word names stay as-is");
+    assert(formatPublicMemberName("Chris Ulrich", false) === "Chris Ulrich", "full name stays when the toggle is off");
     assert(health.data.name === brand.name, `name ${health.data.name}`);
     assert(health.data.tagline === "The people your friends already trust.", "tagline");
     assert(!JSON.stringify(health.data).includes("ReliaKin") && !JSON.stringify(health.data).includes("Trusted Circle"), "old name leaked");
@@ -516,6 +521,8 @@ async function main() {
     const home = await call("/api/home", { token: chris });
     const me = await call("/api/me", { token: chris });
     assert(typeof me.data.user.createdAt === "string" && me.data.user.createdAt.length > 8, "me returns createdAt");
+    assert(me.data.user.shortNameOnly === false, "shortNameOnly defaults to false");
+    assert(me.data.user.name === "Chris Ulrich", "a member still sees their own full name");
     assert(typeof home.data.user.createdAt === "string", "home user returns createdAt");
     assert(home.data.clubs.length === 5, "chris clubs");
     assert(home.data.clubs.some((club: { id: string }) => club.id === "club_noble"), "noble club");
@@ -540,7 +547,7 @@ async function main() {
     const chrisColors = home.data.clubs.map((club: { color: string }) => club.color);
     assert(new Set(chrisColors).size === chrisColors.length, "chris circle colors stay distinct");
     assert(eastCircle.pros.some((pro: { id: string; service: string }) => pro.id === "usr_sarah" && pro.service), "east preview lists sarah");
-    assert(eastCircle.members.some((member: { id: string; name: string }) => member.id === "usr_chris"), "east preview lists chris as a member");
+    assert(eastCircle.members.some((member: { id: string; name: string }) => member.id === "usr_chris" && member.name === "Chris Ulrich"), "east preview lists chris by full name by default");
     assert(eastCircle.members.some((member: { id: string; createdAt?: string }) => member.id === "usr_chris" && Boolean(member.createdAt)), "east preview members include createdAt");
     assert(!JSON.stringify(eastCircle.members).includes("Jonny") && !JSON.stringify(eastCircle.members).includes("child_"), "circle member list never exposes kids");
     assert(eastCircle.pros.some((pro: { id: string; companyName: string }) => pro.id === "usr_rita" && pro.companyName === "Navarro Roofing"), "east preview lists the roofing company");
@@ -552,6 +559,42 @@ async function main() {
     const badColor = await call("/api/clubs/club_east", { method: "PATCH", token: chris, body: { color: "rainbow" } });
     assert(badColor.status === 400, "bad color");
     await call("/api/clubs/club_east", { method: "PATCH", token: chris, body: { color: "teal" } });
+    const shortOn = await call("/api/me", { method: "PATCH", token: chris, body: { shortNameOnly: true } });
+    assert(shortOn.status === 200 && shortOn.data.user.shortNameOnly === true, `short name toggle saves ${shortOn.status} ${shortOn.data.error ?? ""}`);
+    const chrisSelf = await call("/api/me", { token: chris });
+    assert(chrisSelf.data.user.name === "Chris Ulrich" && chrisSelf.data.user.shortNameOnly === true, "own profile keeps the full name");
+    const mayaViewer = await login("maya@ocala.example");
+    const mayaHome = await call("/api/home", { token: mayaViewer });
+    const mayaEastPreview = mayaHome.data.clubs.find((club: { id: string }) => club.id === "club_east");
+    assert(
+      mayaEastPreview.members.some((member: { id: string; name: string }) => member.id === "usr_chris" && member.name === "Chris U."),
+      `circle preview shortens chris for another member, saw ${JSON.stringify(mayaEastPreview.members)}`,
+    );
+    const mayaEast = await call("/api/clubs/club_east", { token: mayaViewer });
+    assert(
+      mayaEast.data.members.some((member: { id: string; name: string }) => member.id === "usr_chris" && member.name === "Chris U."),
+      "circle member list shortens chris for another member",
+    );
+    const hollyForMaya = mayaEast.data.providers.find((provider: { id: string; vouches?: { name: string }[] }) => provider.id === "usr_holly");
+    assert(hollyForMaya?.vouches?.some((vouch: { name: string }) => vouch.name === "Chris U."), "circle vouches shorten the member name");
+    const hollyCard = await call("/api/sitters/usr_holly", { token: mayaViewer });
+    assert(
+      (hollyCard.data.trust?.vouches ?? []).some((vouch: { name: string }) => vouch.name === "Chris U."),
+      "pro profile vouches shorten the member name",
+    );
+    const sarahSeesChris = await call("/api/bookings/book_sarah_chris", { token: await login("sarah@sitters.example") });
+    assert(sarahSeesChris.data.booking.parent.name === "Chris Ulrich", "the booked pro still sees the member's full name");
+    const sarahPatch = await call("/api/me", { method: "PATCH", token: await login("sarah@sitters.example"), body: { shortNameOnly: true } });
+    assert(sarahPatch.status === 403, "pros cannot turn on the member short-name toggle");
+    const sarahNameCheck = await call("/api/me", { token: await login("sarah@sitters.example") });
+    assert(sarahNameCheck.data.user.name === "Sarah Bennett", "pro display names stay unchanged");
+    const shortOff = await call("/api/me", { method: "PATCH", token: chris, body: { shortNameOnly: false } });
+    assert(shortOff.status === 200 && shortOff.data.user.shortNameOnly === false, "short name toggle turns back off");
+    const mayaEastFull = await call("/api/clubs/club_east", { token: mayaViewer });
+    assert(
+      mayaEastFull.data.members.some((member: { id: string; name: string }) => member.id === "usr_chris" && member.name === "Chris Ulrich"),
+      "turning the toggle off restores the full name",
+    );
     assert(home.data.feed.some((item: { body: string }) => /amazing|irrigation|birthday/i.test(item.body)), "home feed has shout-outs");
     assert(!home.data.feed.some((item: { circle: string }) => /noble/i.test(item.circle)), "business circles stay out of the feed");
     const sharedPair = (home.data.overlaps ?? []).find((item: { clubs: string[]; pros: { name: string }[] }) => item.clubs.includes("club_east") && item.clubs.includes("club_horse"));
