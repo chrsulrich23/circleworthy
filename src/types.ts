@@ -5,6 +5,8 @@ export type Role = "parent" | "sitter" | "admin";
 export type User = {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   role: Role;
   photoUrl: string | null;
   city: string | null;

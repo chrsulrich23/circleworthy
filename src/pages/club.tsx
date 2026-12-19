@@ -1393,7 +1393,7 @@ function CircleColorForm({ id, color, onSaved }: { id: string; color: string | n
 }
 
 export function CreateClub() {
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -1401,8 +1401,10 @@ export function CreateClub() {
   const [category, setCategory] = useState<string>(circleGroups[2].slug);
   const [area, setArea] = useState(user?.city ? `${user.city}${user.state ? `, ${user.state}` : ""}` : "");
   const [color, setColor] = useState<CircleColorKey>("teal");
+  const [creatorPhone, setCreatorPhone] = useState(user?.phone ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const needsPhone = !String(user?.phone ?? "").trim();
   const group = context === "agents"
     ? circleGroups.find((item) => item.slug === "agents") ?? circleGroups[2]
     : homeownerCircleGroups.find((item) => item.slug === category) ?? homeownerCircleGroups[2];
@@ -1432,6 +1434,10 @@ export function CreateClub() {
       setError("Add the Area / City this circle covers, like Ocala, FL or Marion County.");
       return;
     }
+    if (needsPhone && !creatorPhone.trim()) {
+      setError("Add your phone number before creating a circle.");
+      return;
+    }
     setBusy(true);
     try {
       const data = await api<{ club?: { id?: string } }>("/api/clubs", {
@@ -1442,10 +1448,12 @@ export function CreateClub() {
           context,
           area: area.trim(),
           color,
+          ...(needsPhone ? { creatorPhone: creatorPhone.trim() } : {}),
         },
       });
       const id = data.club?.id;
       if (!id) throw new Error("The circle was saved, but it couldn't be opened. Look under My circles.");
+      if (needsPhone) await refresh();
       navigate(`/clubs/${id}`, { state: { created: true } });
     } catch (err) {
       setError(messageOf(err));
@@ -1461,6 +1469,12 @@ export function CreateClub() {
         <p className="muted">Name the people, not a trade. You can share any pro they trust.</p>
       </header>
       <label className="field"><span>Circle name</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Timberwood Circle" maxLength={80} required autoFocus /></label>
+      {needsPhone && (
+        <label className="field">
+          <span>Phone number</span>
+          <input type="tel" inputMode="tel" autoComplete="tel" value={creatorPhone} onChange={(event) => setCreatorPhone(event.target.value)} required />
+        </label>
+      )}
       <label className="field"><span>Who's in it</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Thursday soccer, the block east of downtown…" maxLength={280} /></label>
       <div className="stack" data-testid="circle-context">
         <span>Circle type</span>

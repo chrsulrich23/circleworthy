@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -50,15 +51,21 @@ async function ready() {
   throw new Error("API did not start");
 }
 
+const signupPhone = "352-555-0101";
+
 async function call(pathname: string, opts: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+  let body = opts.body;
+  if (pathname === "/api/auth/register" && body && typeof body === "object" && !Array.isArray(body) && !("phone" in body)) {
+    body = { phone: signupPhone, ...(body as Record<string, unknown>) };
+  }
   const res = await fetch(`${base}${pathname}`, {
-    method: opts.method ?? (opts.body ? "POST" : "GET"),
+    method: opts.method ?? (body ? "POST" : "GET"),
     headers: {
-      ...(opts.body ? { "Content-Type": "application/json" } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
       ...(opts.headers ?? {}),
     },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
@@ -614,6 +621,8 @@ async function main() {
     assert(typeof me.data.user.createdAt === "string" && me.data.user.createdAt.length > 8, "me returns createdAt");
     assert(me.data.user.shortNameOnly === false, "shortNameOnly defaults to false");
     assert(me.data.user.name === "Chris Ulrich", "a member still sees their own full name");
+    assert(me.data.user.firstName === "Chris" && me.data.user.lastName === "Ulrich", "me returns first and last name");
+    assert(Boolean(me.data.user.phone), "seeded demo members keep a phone number");
     assert(typeof home.data.user.createdAt === "string", "home user returns createdAt");
     assert(home.data.clubs.length === 5, "chris clubs");
     assert(home.data.clubs.some((club: { id: string }) => club.id === "club_noble"), "noble club");
@@ -681,6 +690,49 @@ async function main() {
     assert(sarahNameCheck.data.user.name === "Sarah Bennett", "pro display names stay unchanged");
     const shortOff = await call("/api/me", { method: "PATCH", token: chris, body: { shortNameOnly: false } });
     assert(shortOff.status === 200 && shortOff.data.user.shortNameOnly === false, "short name toggle turns back off");
+    const missingLast = await call("/api/auth/register", {
+      body: { firstName: "Sam", email: "sam.last@example.com", password: "reliakin1", role: "parent", phone: signupPhone, ...adult },
+    });
+    assert(missingLast.status === 400 && missingLast.data.error === "Enter both your first and last name.", `signup without a last name is rejected ${missingLast.status} ${missingLast.data.error ?? ""}`);
+    const singleName = await call("/api/auth/register", {
+      body: { name: "Madonna", email: "madonna@example.com", password: "reliakin1", role: "parent", phone: signupPhone, ...adult },
+    });
+    assert(singleName.status === 400 && singleName.data.error === "Enter both your first and last name.", `single-word signup name is rejected ${singleName.status} ${singleName.data.error ?? ""}`);
+    const missingPhone = await call("/api/auth/register", {
+      body: { firstName: "Riley", lastName: "Chen", email: "riley.phone@example.com", password: "reliakin1", role: "parent", phone: "", ...adult },
+    });
+    assert(missingPhone.status === 400 && missingPhone.data.error === "Enter your phone number.", `signup without a phone is rejected ${missingPhone.status} ${missingPhone.data.error ?? ""}`);
+    const namedSignup = await call("/api/auth/register", {
+      body: { firstName: "Riley", lastName: "Chen", email: "riley.chen@example.com", password: "reliakin1", role: "parent", phone: signupPhone, ...adult },
+    });
+    assert(namedSignup.status === 201, `signup with first and last name ${namedSignup.status} ${namedSignup.data.error ?? ""}`);
+    assert(
+      namedSignup.data.user.firstName === "Riley" && namedSignup.data.user.lastName === "Chen" && namedSignup.data.user.name === "Riley Chen",
+      "signup stores firstName, lastName, and name",
+    );
+    const namedMe = await call("/api/me", { token: namedSignup.data.token });
+    assert(namedMe.data.user.firstName === "Riley" && namedMe.data.user.lastName === "Chen" && namedMe.data.user.name === "Riley Chen", "/api/me returns firstName, lastName, and name");
+    const missingProfileLast = await call("/api/me", { method: "PATCH", token: namedSignup.data.token, body: { firstName: "Riley", lastName: "" } });
+    assert(missingProfileLast.status === 400 && missingProfileLast.data.error === "Enter both your first and last name.", `profile save without a last name is rejected ${missingProfileLast.status} ${missingProfileLast.data.error ?? ""}`);
+    const renamed = await call("/api/me", { method: "PATCH", token: namedSignup.data.token, body: { firstName: "Riley", lastName: "Chen" } });
+    assert(renamed.status === 200 && renamed.data.user.name === "Riley Chen", "profile save keeps first and last name");
+    const shortNamed = await call("/api/me", { method: "PATCH", token: namedSignup.data.token, body: { shortNameOnly: true } });
+    assert(shortNamed.status === 200 && shortNamed.data.user.shortNameOnly === true, "short name toggle still saves with first and last name");
+    const db = new DatabaseSync(dbPath);
+    db.prepare("UPDATE users SET phone = NULL WHERE id = ?").run(namedSignup.data.user.id);
+    db.close();
+    const noPhoneCircle = await call("/api/clubs", {
+      token: namedSignup.data.token,
+      body: { name: "Riley's street", category: "neighborhood", area: "Ocala, FL" },
+    });
+    assert(noPhoneCircle.status === 400 && noPhoneCircle.data.error === "Add your phone number before creating a circle.", `circle create without a phone is rejected ${noPhoneCircle.status} ${noPhoneCircle.data.error ?? ""}`);
+    const phoneCircle = await call("/api/clubs", {
+      token: namedSignup.data.token,
+      body: { name: "Riley's street", category: "neighborhood", area: "Ocala, FL", creatorPhone: signupPhone },
+    });
+    assert(phoneCircle.status === 201 && phoneCircle.data.club?.id, `circle create with a phone succeeds ${phoneCircle.status} ${phoneCircle.data.error ?? ""}`);
+    const phoneSaved = await call("/api/me", { token: namedSignup.data.token });
+    assert(phoneSaved.data.user.phone === signupPhone, "creating a circle saves the missing phone onto the profile");
     const mayaEastFull = await call("/api/clubs/club_east", { token: mayaViewer });
     assert(
       mayaEastFull.data.members.some((member: { id: string; name: string }) => member.id === "usr_chris" && member.name === "Chris Ulrich"),
@@ -980,7 +1032,7 @@ async function main() {
 
     const admin = await login(demoAccounts.find((account) => account.role === "admin")!.email);
     const summary = await call("/api/admin/summary", { token: admin });
-    assert(summary.data.counts.clubs === 12, "admin clubs");
+    assert(summary.data.counts.clubs === 13, "admin clubs");
     const made = await call("/api/clubs", { token: chris, body: { name: "Pickup line", category: "school", description: "Parents from afternoon pickup.", area: "Ocala, FL" } });
     assert(made.status === 201 && made.data.club?.id && made.data.club.category === "school" && made.data.club.name === "Pickup line", `social circle ${made.status} ${made.data.error ?? made.data.club?.category}`);
     assert(made.data.club.area === "Ocala, FL", "created circle stores Area / City");

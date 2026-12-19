@@ -1,5 +1,47 @@
 import type { FieldDef } from "./types";
 
+export function PersonNameFields({
+  firstName,
+  lastName,
+  onFirstName,
+  onLastName,
+}: {
+  firstName: string;
+  lastName: string;
+  onFirstName: (value: string) => void;
+  onLastName: (value: string) => void;
+}) {
+  return (
+    <div className="row">
+      <label className="field">
+        <span>First name</span>
+        <input value={firstName} onChange={(event) => onFirstName(event.target.value)} required autoComplete="given-name" />
+      </label>
+      <label className="field">
+        <span>Last name</span>
+        <input value={lastName} onChange={(event) => onLastName(event.target.value)} required autoComplete="family-name" />
+      </label>
+    </div>
+  );
+}
+
+export function PhoneField({
+  value,
+  onChange,
+  label = "Phone number",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label?: string;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input type="tel" inputMode="tel" autoComplete="tel" value={value} onChange={(event) => onChange(event.target.value)} required />
+    </label>
+  );
+}
+
 export function FieldInputs({
   fields,
   values,
