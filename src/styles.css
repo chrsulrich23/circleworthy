@@ -360,23 +360,40 @@ body:has(.tabbar) .cookie { bottom: calc(68px + env(safe-area-inset-bottom)); }
   border-radius: 22px;
   padding: 6px;
 }
-.cluster { position: relative; width: 100%; overflow: hidden; }
+.cluster {
+  --ring-size: 136px;
+  --ring-gap: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: var(--ring-gap);
+  width: 100%;
+  padding: 16px 10px 14px;
+  overflow: visible;
+}
+.cluster-slot {
+  position: relative;
+  flex: 0 0 var(--ring-size);
+  width: var(--ring-size);
+  height: var(--ring-size);
+}
 .ring-fill {
   position: absolute;
+  inset: 0;
   border-radius: 50%;
   border: 3.5px solid #15343D;
   pointer-events: none;
   z-index: 1;
-  mix-blend-mode: multiply;
 }
 .ring-fill.on {
-  mix-blend-mode: normal;
   box-shadow: 0 0 0 3px #FFFFFF, 0 0 0 7px var(--ring, #15343D);
   z-index: 3;
 }
 button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .ring {
   position: absolute;
+  inset: 0;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -392,17 +409,17 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .ring-copy {
   position: relative;
   z-index: 8;
-  width: 72%;
-  max-width: 72%;
+  width: 70%;
+  max-width: 70%;
   display: grid;
-  gap: 3px;
+  gap: 4px;
   justify-items: center;
   padding: 0 2px;
 }
 .ring-name {
   font-weight: 750;
-  font-size: 0.74rem;
-  line-height: 1.15;
+  font-size: 0.78rem;
+  line-height: 1.2;
   max-width: 100%;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -411,7 +428,7 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   overflow: hidden;
 }
 .ring-meta {
-  font-size: 0.64rem;
+  font-size: 0.66rem;
   font-weight: 700;
   color: #5C6E75;
   max-width: 100%;
@@ -423,6 +440,15 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   border: 3px dashed #15343D;
   background: rgba(255, 255, 255, 0.92);
   z-index: 2;
+}
+@media (min-width: 720px) {
+  .cluster {
+    --ring-size: 148px;
+    --ring-gap: 24px;
+    padding: 20px 12px 16px;
+  }
+  .ring-name { font-size: 0.84rem; }
+  .ring-meta { font-size: 0.7rem; }
 }
 .overlap-bridge { display: grid; gap: 8px; padding: 2px 8px 10px; }
 .overlap-pill {
@@ -486,7 +512,7 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   display: inline-flex; align-items: center; justify-content: center;
 }
 .unread-badge {
-  position: absolute; z-index: 7; transform: translate(-50%, 0); pointer-events: none;
+  position: absolute; z-index: 7; left: 50%; top: 2px; transform: translate(-50%, 0); pointer-events: none;
 }
 .customer-badge, .customer-pill {
   min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px;
@@ -495,7 +521,7 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   display: inline-flex; align-items: center; justify-content: center;
 }
 .customer-badge {
-  position: absolute; z-index: 7; transform: translate(-50%, -100%); pointer-events: none;
+  position: absolute; z-index: 7; left: 50%; bottom: 0; transform: translate(-50%, 40%); pointer-events: none;
 }
 .card-link > .tone-dot,
 .card-link > .unread-pill,

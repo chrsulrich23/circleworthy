@@ -102,6 +102,44 @@ async function assertNoOverlapNodes(page: Page, root: string, viewport: string) 
   assert(nodes.length === 0, `${viewport}: circle rings have zero overlap-node bubbles`);
 }
 
+async function assertUniformSpacedRings(page: Page, root: string, viewport: string) {
+  const rings = await page.$$eval(`${root} [data-testid='circle-ring']`, (nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      return {
+        id: node.getAttribute("data-circle") || "",
+        width: box.width,
+        height: box.height,
+        left: box.left,
+        right: box.right,
+        top: box.top,
+        bottom: box.bottom,
+      };
+    }),
+  );
+  assert(rings.length > 0, `${viewport}: circle rings are visible`);
+  const width = rings[0].width;
+  const height = rings[0].height;
+  for (const ring of rings) {
+    assert(Math.abs(ring.width - ring.height) <= 1, `${viewport}: circle ring stays square (${ring.id} ${ring.width}×${ring.height})`);
+    assert(Math.abs(ring.width - width) <= 1, `${viewport}: circle rings share one width (${ring.id} ${ring.width} vs ${width})`);
+    assert(Math.abs(ring.height - height) <= 1, `${viewport}: circle rings share one height (${ring.id} ${ring.height} vs ${height})`);
+  }
+  for (let i = 0; i < rings.length; i += 1) {
+    for (let j = i + 1; j < rings.length; j += 1) {
+      const a = rings[i];
+      const b = rings[j];
+      const overlapX = a.left < b.right && a.right > b.left;
+      const overlapY = a.top < b.bottom && a.bottom > b.top;
+      assert(!(overlapX && overlapY), `${viewport}: circle rings overlap (${a.id} / ${b.id})`);
+      const gapX = overlapX ? 0 : a.right <= b.left ? b.left - a.right : a.left - b.right;
+      const gapY = overlapY ? 0 : a.bottom <= b.top ? b.top - a.bottom : a.top - b.bottom;
+      const gap = Math.max(gapX, gapY);
+      assert(gap > 0, `${viewport}: circle rings keep a positive gap (${a.id} / ${b.id}, gap ${gap})`);
+    }
+  }
+}
+
 async function assertRingTextClear(page: Page, root: string, viewport: string) {
   const report = await page.$eval(root, (cluster) => {
     const rings = [...cluster.querySelectorAll("[data-testid='circle-ring']")];
@@ -237,6 +275,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='circle-ring']");
     await page.evaluate("document.fonts.ready");
     await assertNoOverlapNodes(page, "[data-testid='circle-cluster']", "desktop home");
+    await assertUniformSpacedRings(page, "[data-testid='circle-cluster']", "desktop home");
     await assertRingTextClear(page, "[data-testid='circle-cluster']", "desktop home");
     await assertSharedProsStrip(page, "[data-testid='circle-cluster']", "desktop home");
     await assertNoHorizontalOverflow(page, "desktop home");
@@ -265,6 +304,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='circle-cluster'] [data-testid='circle-ring']");
     await page.evaluate("document.fonts.ready");
     await assertNoOverlapNodes(page, "[data-testid='circle-cluster']", "mobile home");
+    await assertUniformSpacedRings(page, "[data-testid='circle-cluster']", "mobile home");
     await assertRingTextClear(page, "[data-testid='circle-cluster']", "mobile home");
     await assertSharedProsStrip(page, "[data-testid='circle-cluster']", "mobile home");
     await assertNoHorizontalOverflow(page, "mobile home");
@@ -288,6 +328,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-cluster']");
     await page.evaluate("document.fonts.ready");
     await assertNoOverlapNodes(page, "[data-testid='profile-circles']", "desktop profile");
+    await assertUniformSpacedRings(page, "[data-testid='profile-circles']", "desktop profile");
     await assertRingTextClear(page, "[data-testid='profile-circles']", "desktop profile");
     await assertSharedProsStrip(page, "[data-testid='profile-circles']", "desktop profile");
     const profilePills = await page.$$("[data-testid='profile-circles'] [data-testid='overlap-pill']");
@@ -300,6 +341,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-ring']");
     await page.evaluate("document.fonts.ready");
     await assertNoOverlapNodes(page, "[data-testid='profile-circles']", "mobile profile");
+    await assertUniformSpacedRings(page, "[data-testid='profile-circles']", "mobile profile");
     await assertRingTextClear(page, "[data-testid='profile-circles']", "mobile profile");
     await assertSharedProsStrip(page, "[data-testid='profile-circles']", "mobile profile");
     await assertNoHorizontalOverflow(page, "mobile profile circles");

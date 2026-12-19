@@ -36,8 +36,6 @@ export type ClusterOverlap = {
   members?: { id: string; name: string }[];
 };
 
-type Box = { cx: number; cy: number; d: number; nx: number; ny: number };
-
 function initials(name: string) {
   return name
     .split(" ")
@@ -60,192 +58,6 @@ function countLine(circle: ClusterCircle) {
   if (circle.memberCount == null) return pros;
   const people = `${circle.memberCount} ${circle.memberCount === 1 ? "person" : "people"}`;
   return `${people} · ${pros}`;
-}
-
-function arrange(circles: ClusterCircle[], overlaps: ClusterOverlap[], columns: number) {
-  const cols = Math.max(1, columns);
-  const pairs = overlaps
-    .filter((overlap) => overlap.pros.length > 0)
-    .sort((a, b) => b.pros.length - a.pros.length);
-  const byId = new Map(circles.map((circle) => [circle.id, circle]));
-  const slots: (ClusterCircle | null)[] = [];
-  const used = new Set<string>();
-  function place(index: number, id: string) {
-    const circle = byId.get(id);
-    if (!circle || used.has(id) || index < 0) return false;
-    while (slots.length <= index) slots.push(null);
-    if (slots[index]) return false;
-    slots[index] = circle;
-    used.add(id);
-    return true;
-  }
-  if (pairs[0]) {
-    place(0, pairs[0].clubs[0]);
-    place(1, pairs[0].clubs[1]);
-  }
-  for (const pair of pairs.slice(1)) {
-    const [a, b] = pair.clubs;
-    const ia = slots.findIndex((circle) => circle?.id === a);
-    const ib = slots.findIndex((circle) => circle?.id === b);
-    if (ia >= 0 && ib >= 0) continue;
-    const known = ia >= 0 ? ia : ib;
-    const other = ia >= 0 ? b : a;
-    if (known < 0) {
-      const start = slots.findIndex((circle) => !circle);
-      const index = start < 0 ? slots.length : start;
-      place(index, a);
-      place(index + 1, b);
-      continue;
-    }
-    const beside = known % cols === cols - 1 ? known - 1 : known + 1;
-    const below = known + cols;
-    if (!place(beside, other)) place(below, other) || place(slots.length, other);
-  }
-  for (const circle of circles) {
-    if (used.has(circle.id)) continue;
-    const hole = slots.findIndex((item) => !item);
-    if (hole >= 0) slots[hole] = circle;
-    else slots.push(circle);
-    used.add(circle.id);
-  }
-  return slots.filter((circle): circle is ClusterCircle => Boolean(circle));
-}
-
-function layout(count: number, width: number, canCreate: boolean, scales: number[] = []) {
-  const pad = 16;
-  const n = Math.min(8, Math.max(0, count));
-  const plusD = 88;
-  if (n === 0) {
-    const d = Math.min(168, Math.max(132, width * 0.42));
-    return { height: d + pad * 2, rings: [] as Box[], plus: canCreate ? { cx: width / 2, cy: pad + d / 2, d, nx: 0, ny: 0 } : null };
-  }
-  const cols = n === 1 ? 1 : n <= 6 ? 2 : width < 760 ? 2 : 3;
-  const usedCols = Math.min(cols, n);
-  // Rings sit close enough to keep a cluster warmth, with enough gap that labels stay inside each ring.
-  const ratio = n <= 3 ? 0.88 : 0.9;
-  const span = n === 3 ? 1 + ratio : 1 + Math.max(0, usedCols - 1) * ratio;
-  const fit = (width - pad * 2) / span;
-  const baseD = Math.max(128, Math.min(n <= 3 ? 208 : 188, fit));
-  const scaleOf = (index: number) => {
-    const value = scales[index];
-    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 1;
-  };
-  const d = baseD;
-  const maxScale = Math.max(1, ...Array.from({ length: n }, (_, index) => scaleOf(index)));
-  const dist = d * maxScale * ratio;
-  const originX = pad + (d * maxScale) / 2;
-  const rings: Box[] = [];
-  if (n === 3) {
-    const y0 = pad + (d * maxScale) / 2;
-    rings.push({ cx: originX, cy: y0, d, nx: 0, ny: 0 });
-    rings.push({ cx: originX + dist, cy: y0, d, nx: 0, ny: 0 });
-    rings.push({ cx: originX + dist / 2, cy: y0 + dist * 0.92, d, nx: 0, ny: 0 });
-  } else {
-    for (let index = 0; index < n; index += 1) {
-      const col = index % usedCols;
-      const row = Math.floor(index / usedCols);
-      rings.push({ cx: originX + col * dist, cy: pad + (d * maxScale) / 2 + row * dist, d, nx: 0, ny: 0 });
-    }
-  }
-  for (let index = 0; index < rings.length; index += 1) rings[index].d = d * scaleOf(index);
-  let maxX = pad;
-  let maxY = pad;
-  for (const ring of rings) {
-    maxX = Math.max(maxX, ring.cx + ring.d / 2);
-    maxY = Math.max(maxY, ring.cy + ring.d / 2);
-  }
-  let plus: Box | null = null;
-  if (canCreate) {
-    const openCell = n !== 3 && n % usedCols !== 0;
-    if (openCell) {
-      const col = n % usedCols;
-      const row = Math.floor(n / usedCols);
-      plus = { cx: originX + col * dist, cy: pad + (d * maxScale) / 2 + row * dist, d: Math.min(plusD, d * 0.78), nx: 0, ny: 0 };
-      maxX = Math.max(maxX, plus.cx + plus.d / 2);
-      maxY = Math.max(maxY, plus.cy + plus.d / 2);
-    } else if (maxX + 12 + plusD <= width - 6) {
-      const mid = (pad + maxY) / 2;
-      plus = { cx: maxX + 12 + plusD / 2, cy: Math.max(pad + plusD / 2, mid), d: plusD, nx: 0, ny: 0 };
-      maxX = plus.cx + plusD / 2;
-      maxY = Math.max(maxY, plus.cy + plusD / 2);
-    } else {
-      plus = { cx: (pad + maxX) / 2, cy: maxY + 16 + plusD / 2, d: plusD, nx: 0, ny: 0 };
-      maxY = plus.cy + plusD / 2;
-      maxX = Math.max(maxX, plus.cx + plusD / 2);
-    }
-  }
-  const shift = Math.max(0, (width - pad - maxX) / 2);
-  if (shift > 1) {
-    for (const ring of rings) ring.cx += shift;
-    if (plus) plus.cx += shift;
-  }
-  let minX = Infinity;
-  let minY = Infinity;
-  maxX = -Infinity;
-  maxY = -Infinity;
-  for (const ring of plus ? [...rings, plus] : rings) {
-    minX = Math.min(minX, ring.cx - ring.d / 2);
-    minY = Math.min(minY, ring.cy - ring.d / 2);
-    maxX = Math.max(maxX, ring.cx + ring.d / 2);
-    maxY = Math.max(maxY, ring.cy + ring.d / 2);
-  }
-  if (rings.length === 0 && !plus) {
-    minX = 0;
-    minY = 0;
-    maxX = 0;
-    maxY = 0;
-  }
-  const edge = 6;
-  const contentW = maxX - minX;
-  if (contentW > width - edge * 2 && contentW > 0) {
-    const k = (width - edge * 2) / contentW;
-    const ox = (minX + maxX) / 2;
-    const oy = minY;
-    for (const ring of plus ? [...rings, plus] : rings) {
-      ring.cx = ox + (ring.cx - ox) * k;
-      ring.cy = oy + (ring.cy - oy) * k;
-      ring.d *= k;
-      ring.nx *= k;
-      ring.ny *= k;
-    }
-    minX = ox + (minX - ox) * k;
-    maxX = ox + (maxX - ox) * k;
-    maxY = oy + (maxY - oy) * k;
-  }
-  let dx = 0;
-  let dy = Math.max(0, edge - minY);
-  if (maxX - minX <= width - edge * 2) dx = (width - (maxX - minX)) / 2 - minX;
-  else dx = edge - minX;
-  if (dx !== 0 || dy !== 0) {
-    for (const ring of rings) {
-      ring.cx += dx;
-      ring.cy += dy;
-    }
-    if (plus) {
-      plus.cx += dx;
-      plus.cy += dy;
-    }
-    maxY += dy;
-  }
-  return { height: Math.ceil(maxY + pad), rings, plus };
-}
-
-/**
- * Homepage circle sizing: each circle grows smoothly with how many people are in it.
- * Clamped logarithmic curve, about 0.86x of the base diameter for a 1-person circle up to
- * 1.18x at 200+ people, so 3 -> 15 -> 50 -> 200 is clearly visible without tiny circles
- * becoming hard to read/tap or big circles swallowing their neighbours.
- */
-const SIZE_MIN_SCALE = 0.86;
-const SIZE_MAX_SCALE = 1.18;
-const SIZE_FULL_AT = 200;
-
-export function circleSizeScale(circle: Pick<ClusterCircle, "memberCount">) {
-  // Member list privacy hides the count (null): keep a neutral size so nothing leaks.
-  if (circle.memberCount == null || !Number.isFinite(circle.memberCount)) return 1;
-  const n = Math.max(1, circle.memberCount);
-  const t = Math.min(1, Math.log(n) / Math.log(SIZE_FULL_AT));
-  return SIZE_MIN_SCALE + (SIZE_MAX_SCALE - SIZE_MIN_SCALE) * t;
 }
 
 function ProLine({ pro }: { pro: ClusterPro }) {
@@ -383,7 +195,6 @@ function SharedProsStrip({ circles }: { circles: ClusterCircle[] }) {
 
 export function CircleCluster({
   circles,
-  overlaps,
   canCreate,
   directOpen = false,
 }: {
@@ -392,32 +203,16 @@ export function CircleCluster({
   canCreate: boolean;
   directOpen?: boolean;
 }) {
-  const frame = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const leaveTimer = useRef<number | null>(null);
-  const [width, setWidth] = useState(() =>
-    typeof window !== "undefined" && window.matchMedia("(min-width: 960px)").matches ? 960 : 360,
-  );
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
-  useEffect(() => {
-    const node = frame.current;
-    if (!node) return;
-    const measure = () => setWidth(node.clientWidth || 360);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
   useEffect(() => () => {
     if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
   }, []);
 
   const tapMode = !directOpen;
-  const columns = Math.min(8, circles.length) <= 6 || width < 760 ? 2 : 3;
-  const shown = arrange(circles.slice(0, 8), overlaps, columns);
-  const scales = shown.map((circle) => circleSizeScale(circle));
-  const placed = layout(shown.length, width, canCreate, scales);
+  const shown = circles.slice(0, 8);
   const previewId = directOpen ? null : pinnedId ?? (tapMode ? null : hoverId);
   const preview = previewId ? shown.find((circle) => circle.id === previewId) ?? null : null;
   const lit = new Set<string>();
@@ -453,13 +248,10 @@ export function CircleCluster({
 
   return (
     <section className="cluster-card" data-testid="circle-cluster">
-      <div ref={frame} className="cluster" style={{ height: placed.height }}>
-        {shown.map((circle, index) => {
-          const box = placed.rings[index];
-          if (!box) return null;
+      <div className="cluster">
+        {shown.map((circle) => {
           const tone = circleTone(circle.id, circle.color);
           const key = circleColorKey(circle.id, circle.color);
-          const style = { width: box.d, height: box.d, left: box.cx - box.d / 2, top: box.cy - box.d / 2 };
           const unread = circle.unreadCount ?? 0;
           const customers = circle.customersServedCount;
           const customerBit = typeof customers === "number" ? `, ${customerPhrase(customers)}` : "";
@@ -473,21 +265,19 @@ export function CircleCluster({
             </span>
           );
           return (
-            <span key={circle.id}>
+            <span key={circle.id} className="cluster-slot">
               <span
                 className={lit.has(circle.id) ? "ring-fill on" : "ring-fill"}
-                style={{ ...style, borderColor: tone.stroke, background: tone.fill, ["--ring" as string]: tone.stroke } as CSSProperties}
+                style={{ borderColor: tone.stroke, background: tone.fill, ["--ring" as string]: tone.stroke } as CSSProperties}
               />
               {tapMode ? (
                 <button
                   type="button"
                   className={selected ? "ring on" : "ring"}
-                  style={style}
                   data-testid="circle-ring"
                   data-circle={circle.id}
                   data-color={key}
                   data-unread={unread}
-                  data-scale={(scales[index] ?? 1).toFixed(3)}
                   aria-label={label}
                   aria-expanded={selected}
                   onClick={() => toggleCircle(circle.id)}
@@ -498,12 +288,10 @@ export function CircleCluster({
                 <Link
                   className="ring"
                   to={`/clubs/${circle.id}`}
-                  style={style}
                   data-testid="circle-ring"
                   data-circle={circle.id}
                   data-color={key}
                   data-unread={unread}
-                  data-scale={(scales[index] ?? 1).toFixed(3)}
                   aria-label={label}
                   onMouseEnter={() => armHover(circle.id)}
                   onMouseLeave={scheduleLeave}
@@ -516,7 +304,6 @@ export function CircleCluster({
                   className="unread-badge"
                   data-testid="unread-badge"
                   data-circle={circle.id}
-                  style={{ left: box.cx, top: box.cy - box.d / 2 + 8 }}
                 >
                   {unread > 9 ? "9+" : unread}
                 </span>
@@ -526,7 +313,6 @@ export function CircleCluster({
                   className="customer-badge"
                   data-testid="customer-badge"
                   data-circle={circle.id}
-                  style={{ left: box.cx, top: box.cy + box.d / 2 - 4 }}
                   aria-label={customerPhrase(customers)}
                 >
                   {customers > 9 ? "9+" : customers}
@@ -535,22 +321,15 @@ export function CircleCluster({
             </span>
           );
         })}
-        {canCreate && placed.plus && (
-          <Link
-            className="ring ring-new"
-            to="/clubs/new"
-            style={{
-              width: placed.plus.d,
-              height: placed.plus.d,
-              left: placed.plus.cx - placed.plus.d / 2,
-              top: placed.plus.cy - placed.plus.d / 2,
-            }}
-          >
-            <span className="ring-copy">
-              <span className="ring-plus" aria-hidden="true">+</span>
-              <span className="ring-name">New circle</span>
-            </span>
-          </Link>
+        {canCreate && (
+          <span className="cluster-slot">
+            <Link className="ring ring-new" to="/clubs/new">
+              <span className="ring-copy">
+                <span className="ring-plus" aria-hidden="true">+</span>
+                <span className="ring-name">New circle</span>
+              </span>
+            </Link>
+          </span>
         )}
       </div>
       {preview && (
