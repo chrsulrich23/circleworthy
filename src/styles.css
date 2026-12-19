@@ -2178,3 +2178,23 @@ button.morning-stat { cursor: pointer; }
 .feed-post { text-decoration: none; color: inherit; }
 .home-book { margin-top: 8px; }
 .pill-warn { background: #FEE2E2; color: #B91C1C; }
+.permit-lookup { padding: 16px; min-width: 0; }
+.permit-lookup h2 { font-size: 1.2rem; }
+.permit-lookup-head, .permit-results-head { align-items: flex-start; gap: 10px; }
+.permit-locality { flex-wrap: wrap; }
+.permit-locality .field { flex: 1 1 96px; min-width: 0; }
+.permit-card {
+  padding: 14px;
+  border: 1px solid var(--hairline, var(--line));
+  border-radius: 14px;
+  background: var(--paper);
+  min-width: 0;
+}
+.permit-card p, .permit-card strong { overflow-wrap: anywhere; }
+.permit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.permit-actions .btn { flex: 1 1 160px; }
+.permit-vouch { padding-top: 4px; }
+@media (max-width: 420px) {
+  .permit-lookup-head, .permit-results-head { flex-direction: column; }
+  .permit-actions .btn { flex-basis: 100%; }
+}

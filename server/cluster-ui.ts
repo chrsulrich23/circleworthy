@@ -33,6 +33,70 @@ async function waitFor(url: string) {
   throw new Error(`UI did not start at ${url}`);
 }
 
+async function assertNoHorizontalOverflow(page: Page, label: string) {
+  const overflow = await page.evaluate(`({
+    scroll: document.documentElement.scrollWidth,
+    client: document.documentElement.clientWidth,
+    body: document.body.scrollWidth,
+  })`) as { scroll: number; client: number; body: number };
+  assert(overflow.scroll <= overflow.client + 1, `${label}: page has horizontal overflow (${overflow.scroll} > ${overflow.client})`);
+  assert(overflow.body <= overflow.client + 1, `${label}: body has horizontal overflow (${overflow.body} > ${overflow.client})`);
+}
+
+async function assertPermitLookupUi(page: Page, uiBase: string) {
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='permit-lookup']");
+  const privacy = await page.$eval("[data-testid='permit-privacy']", (node) => node.textContent || "");
+  assert(privacy.includes("Private to you"), "profile permit card includes the privacy line");
+  await assertNoHorizontalOverflow(page, "desktop profile permits");
+  await page.click("[data-testid='permit-lookup-submit']");
+  await page.waitForSelector("[data-testid='permit-card']");
+  const cards = await page.$$("[data-testid='permit-card']");
+  assert(cards.length >= 5, "desktop lookup returns the home permits");
+  const source = await page.$eval("[data-testid='permit-source']", (node) => node.textContent || "");
+  assert(source.includes("Sample records") || source.includes("County records"), "lookup shows a clean source badge");
+  const saveButtons = await page.$$("[data-testid='permit-save']");
+  const unsaved = [];
+  for (const button of saveButtons) {
+    const label = await button.evaluate((node) => node.textContent || "");
+    if (label.includes("Save to Home History")) unsaved.push(button);
+  }
+  if (unsaved[0]) {
+    await unsaved[0].click();
+    await page.waitForFunction(
+      `[...document.querySelectorAll("[data-testid='permit-save']")].some((node) => (node.textContent || "").includes("Saved"))`,
+    );
+  }
+  const roofVouch = await page.$$("[data-testid='permit-vouch']");
+  assert(roofVouch.length > 0, "permit cards offer a contractor vouch action");
+  await roofVouch[0].click();
+  await page.waitForSelector("[data-testid='permit-vouch-panel'], [data-testid='invite-pro']");
+  const vouchOpen = await page.$("[data-testid='permit-vouch-panel']");
+  const inviteOpen = await page.$("[data-testid='invite-pro']");
+  assert(vouchOpen || inviteOpen, "vouch action opens a vouch or invite flow");
+  if (inviteOpen) {
+    const close = await page.$("[data-testid='invite-pro'] button");
+    if (close) await close.click();
+  }
+
+  await page.goto(`${uiBase}/history`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='home-history'] [data-testid='permit-lookup']");
+  await page.waitForSelector("[data-testid='history-permit']");
+  await assertNoHorizontalOverflow(page, "desktop history permits");
+
+  await page.setViewport({ width: 390, height: 844 });
+  await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='permit-lookup']");
+  await assertNoHorizontalOverflow(page, "mobile profile permits");
+  await page.click("[data-testid='permit-lookup-submit']");
+  await page.waitForSelector("[data-testid='permit-card']");
+  await assertNoHorizontalOverflow(page, "mobile profile permit results");
+  await page.goto(`${uiBase}/history`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='permit-lookup']");
+  await assertNoHorizontalOverflow(page, "mobile history permits");
+}
+
 async function assertOverlapBadges(page: Page, root: string, viewport: string) {
   const badges = await page.$$eval(`${root} [data-testid='overlap-node']`, (nodes) =>
     nodes.map((node) => {
@@ -184,6 +248,11 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='overlap-node']");
     await page.evaluate("document.fonts.ready");
     await assertOverlapBadges(page, "[data-testid='profile-circles']", "mobile profile");
+    await assertPermitLookupUi(page, uiBase);
+
+    await page.setViewport({ width: 390, height: 844 });
+    await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='overlap-node']");
     await page.click("[data-testid='profile-circles'] [data-testid='circle-ring'][data-circle='club_east']");
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-preview']");
     const mobileMemberCount = await page.$$eval("[data-testid='profile-circles'] [data-testid='preview-member']", (nodes) => nodes.length);
@@ -247,6 +316,12 @@ export async function assertCircleClusterUi(apiBase: string) {
     assert(repairCalls.length === 0, "babysitter repair quotes page never calls the InspectBid quotes endpoint");
     await page.goto(`${uiBase}/history`, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='history-blocked']");
+    const proHistoryLookup = await page.$("[data-testid='permit-lookup']");
+    assert(!proHistoryLookup, "pro history page does not show permit lookup");
+    await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("h1");
+    const proLookup = await page.$("[data-testid='permit-lookup']");
+    assert(!proLookup, "pro profile does not show permit lookup");
     await page.goto(`${uiBase}/sitters/usr_diego`, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='pro-profile-blocked']");
   } catch (error) {

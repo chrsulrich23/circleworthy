@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { PermitLookup } from "../permit-lookup";
 import { AccessDenied, ErrorNote, messageOf, useTitle } from "../ui";
 
 type HistoryItem = {
@@ -11,6 +12,8 @@ type HistoryItem = {
   kind: string;
   permitNumber: string | null;
   permitType: string | null;
+  contractorName: string | null;
+  permitStatus: string | null;
   happenedOn: string | null;
 };
 
@@ -72,6 +75,7 @@ export function HistoryPage() {
         <h1>Home History Log</h1>
         <p className="muted">Private notes and permits for your home. These never appear in a circle feed.</p>
       </header>
+      <PermitLookup onSaved={load} />
       <form className="card stack" style={{ padding: 16 }} onSubmit={submit}>
         <div className="seg">
           <button type="button" className={kind === "note" ? "on" : ""} onClick={() => setKind("note")}>Note</button>
@@ -94,8 +98,11 @@ export function HistoryPage() {
           {item.kind === "permit" && (
             <span className="pill pill-neutral" data-testid="history-permit">
               Permit{item.permitType ? ` · ${item.permitType}` : ""}{item.permitNumber ? ` · ${item.permitNumber}` : ""}
+              {item.permitStatus ? ` · ${item.permitStatus}` : ""}
             </span>
           )}
+          {item.contractorName && <p className="small">{item.contractorName}</p>}
+          {item.happenedOn && <p className="small muted">{item.happenedOn}</p>}
           {item.body && <p>{item.body}</p>}
         </article>
       ))}

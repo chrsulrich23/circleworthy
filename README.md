@@ -70,6 +70,7 @@ That serves the built app and the API on `PORT` (default 8787).
 - **Photos** are saved under `data/uploads` and served at `/api/uploads`. S3-compatible storage is used when the `S3_*` variables are set.
 - **Messages** stay between the client and provider on a job. In-app notifications are stored, and the same text is emailed through the mailer.
 - **The parent feed** is visible only to parents in that circle. Providers see the job board, schedule, and offerings.
+- **Building permit lookup** is homeowner-only and private. `POST /api/home-history/permit-lookup` uses `SHOVELS_API_KEY` or `ATTOM_API_KEY` when either is set. With those blank, it returns deterministic sample permits for the entered address, including Ocala / Marion County demo records. Saved permits go only into that homeowner's Home History Log.
 - **Legal pages** (`/legal/terms`, `/legal/privacy`, `/legal/providers`, `/legal/cancellations`) are drafts for an attorney. They are not a finished policy.
 
 ## Flows in the seed
@@ -109,7 +110,7 @@ The app id is `com.circleworthy.app`. See [`capacitor.config.ts`](capacitor.conf
 
 ## Environment
 
-Copy [`.env.example`](.env.example). It lists every variable: public URL, database path, Stripe test keys, Google, Apple, Resend or SMTP, S3-compatible storage, and the background-check switch. `PUBLIC_URL` is the origin used in invite, magic, and reset links. `DATABASE_PATH` defaults to `data/reliakin.sqlite`.
+Copy `.env.example` if you keep one locally. Environment variables cover the public URL, database path, Stripe test keys, Google, Apple, Resend or SMTP, S3-compatible storage, the background-check switch, and optional `SHOVELS_API_KEY` or `ATTOM_API_KEY` for live building-permit lookup. `PUBLIC_URL` is the origin used in invite, magic, and reset links. `DATABASE_PATH` defaults to `data/reliakin.sqlite`.
 
 ## Production checklist
 

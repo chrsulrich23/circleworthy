@@ -390,6 +390,89 @@ async function assertCredentials(tokens: { chris: string; admin: string; helenLo
   assert(fetched.status === 200 && fetched.data.request.defectSummary.includes("Kitchen drain"), "inspectbid can read the request");
 }
 
+async function assertPermitLookup(tokens: { chris: string; sarahLogin: string; maya: string }) {
+  const { chris, sarahLogin, maya } = tokens;
+  const signedOut = await call("/api/home-history/permit-lookup", {
+    body: { address: "731 SE 46th Court", city: "Ocala", state: "FL", zip: "34471" },
+  });
+  assert(signedOut.status === 403, `signed-out permit lookup ${signedOut.status}`);
+  const signedOutGet = await call("/api/permits/lookup?address=731%20SE%2046th%20Court&city=Ocala&state=FL&zip=34471");
+  assert(signedOutGet.status === 403, `signed-out GET permit lookup ${signedOutGet.status}`);
+  const proLookup = await call("/api/home-history/permit-lookup", {
+    token: sarahLogin,
+    body: { address: "731 SE 46th Court", city: "Ocala", state: "FL", zip: "34471" },
+  });
+  assert(proLookup.status === 403, `pro permit lookup ${proLookup.status}`);
+  const proSave = await call("/api/home-history/permits", {
+    token: sarahLogin,
+    body: { permitNumber: "OC-2024-1182", permitType: "Roof" },
+  });
+  assert(proSave.status === 403, `pro cannot save a permit ${proSave.status}`);
+  const lookup = await call("/api/home-history/permit-lookup", {
+    token: chris,
+    body: { address: "731 SE 46th Court", city: "Ocala", state: "FL", zip: "34471" },
+  });
+  assert(lookup.status === 200, `homeowner permit lookup ${lookup.status} ${lookup.data.error ?? ""}`);
+  assert(lookup.data.source === "demo" && lookup.data.sourceLabel === "Sample records", "demo lookup is labeled as sample records");
+  const permits = lookup.data.permits as {
+    permitNumber: string;
+    permitType: string;
+    contractorName: string | null;
+    saved: boolean;
+    contractorMatch: { id: string; name: string } | null;
+    tradeSlug: string;
+  }[];
+  const types = new Set(permits.map((permit) => permit.permitType));
+  assert(["Roof", "HVAC", "Electrical", "Plumbing", "Pool"].every((type) => types.has(type)), "demo lookup covers the main permit types");
+  const roof = permits.find((permit) => permit.permitNumber === "OC-2024-1182");
+  assert(roof?.permitType === "Roof" && roof.saved === true, "seeded roof permit is already saved");
+  assert(roof?.contractorMatch?.id === "usr_rita", "Navarro Roofing matches Rita");
+  const hvac = permits.find((permit) => permit.permitType === "HVAC");
+  assert(hvac && hvac.contractorName && !hvac.contractorMatch, "an unmatched HVAC contractor stays invite-ready");
+  const again = await call("/api/permits/lookup?address=731%20SE%2046th%20Court&city=Ocala&state=FL&zip=34471", { token: chris });
+  assert(again.status === 200 && again.data.permits[0].permitNumber === lookup.data.permits[0].permitNumber, "GET lookup is deterministic");
+  const toSave = permits.find((permit) => permit.permitNumber !== "OC-2024-1182" && !permit.saved);
+  assert(toSave, "lookup returns a permit that is not yet saved");
+  const saved = await call("/api/home-history/permits", { token: chris, body: toSave });
+  assert(saved.status === 201 && saved.data.items[0].duplicate === false, `save permit ${saved.status} ${saved.data.error ?? ""}`);
+  const dup = await call("/api/home-history/permits", { token: chris, body: toSave });
+  assert(dup.status === 200 && dup.data.items[0].duplicate === true, "saving the same permit again dedupes");
+  const saveAll = await call("/api/home-history/permits", { token: chris, body: { permits } });
+  assert(saveAll.status === 200 || saveAll.status === 201, `save all ${saveAll.status}`);
+  const after = await call("/api/home-history", { token: chris });
+  assert(
+    permits.every((permit) => after.data.items.some((item: { permitNumber?: string }) => item.permitNumber === permit.permitNumber)),
+    "saved permits appear in the homeowner history log",
+  );
+  const mayaHistory = await call("/api/home-history", { token: maya });
+  assert(
+    !mayaHistory.data.items.some((item: { permitNumber?: string }) => permits.some((permit) => permit.permitNumber === item.permitNumber && permit.permitNumber !== "OC-2024-1182")),
+    "another homeowner cannot see Chris's saved permits",
+  );
+  const chrisFeed = await call("/api/home", { token: chris });
+  const mayaFeed = await call("/api/home", { token: maya });
+  const sarahHome = await call("/api/home", { token: sarahLogin });
+  for (const permit of permits) {
+    assert(!JSON.stringify(chrisFeed.data.feed).includes(permit.permitNumber), "saved permits stay out of the homeowner feed");
+    assert(!JSON.stringify(mayaFeed.data.feed).includes(permit.permitNumber), "saved permits stay out of another member's feed");
+    assert(!JSON.stringify(sarahHome.data).includes(permit.permitNumber), "pros do not see saved permit numbers");
+  }
+  const mayaNotes = await call("/api/notifications", { token: maya });
+  const sarahNotes = await call("/api/notifications", { token: sarahLogin });
+  assert(!JSON.stringify(mayaNotes.data).includes(toSave.permitNumber), "saving a permit does not notify other members");
+  assert(!JSON.stringify(sarahNotes.data).includes(toSave.permitNumber), "saving a permit does not notify pros");
+  const vouch = await call("/api/vouches", {
+    token: chris,
+    body: { clubId: "club_east", providerId: "usr_rita", body: "Rita pulled the roof permit and finished the reroof." },
+  });
+  assert(vouch.status === 201, `contractor vouch from a permit ${vouch.status} ${vouch.data.error ?? ""}`);
+  const invite = await call("/api/clubs/club_east/invites", {
+    token: chris,
+    body: { role: "sitter", name: hvac!.contractorName, service: hvac!.tradeSlug, note: `They pulled permit ${hvac!.permitNumber}.` },
+  });
+  assert(invite.status === 201 && String(invite.data.url || invite.data.token || "").length > 0, `invite unmatched contractor ${invite.status} ${invite.data.error ?? ""}`);
+}
+
 async function main() {
   assertInviteQr();
   const child: ChildProcess = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "server/index.ts"], {
@@ -406,6 +489,8 @@ async function main() {
       PUBLIC_URL: base,
       DBPR_LIVE_LOOKUP: "false",
       INSPECTBID_API_KEY: "inspectbid-staging",
+      SHOVELS_API_KEY: "",
+      ATTOM_API_KEY: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -2178,6 +2263,7 @@ async function main() {
     assert(history.status === 200 && history.data.items.some((item: { kind: string; permitNumber?: string }) => item.kind === "permit" && item.permitNumber), "home history keeps permits private to the owner");
     const historyFeed = await call("/api/home", { token: chris });
     assert(!JSON.stringify(historyFeed.data.feed).includes("OC-2024-1182"), "permits stay out of the circle feed");
+    await assertPermitLookup({ chris, sarahLogin, maya });
     const notes = await call("/api/notifications", { token: chris });
     assert(notes.status === 200 && Array.isArray(notes.data.items), "notification center loads");
     const recent = await call("/api/search?scope=in&category=all&sort=recent", { token: chris });

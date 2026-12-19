@@ -30,6 +30,7 @@ import { mailerMode, sendMail } from "./mail.ts";
 import { platform } from "./platform.ts";
 import { saveDataUrl } from "./uploads.ts";
 import { mountCredentialRoutes } from "./credentials-routes.ts";
+import { mountPermitRoutes } from "./permit-routes.ts";
 import { coiReminderFor } from "./credentials.ts";
 import {
   authorizeBooking,
@@ -3899,10 +3900,12 @@ app.get("/api/home-history", requireAuth, h((req, res) => {
     kind: string;
     permit_number: string | null;
     permit_type: string | null;
+    contractor_name: string | null;
+    permit_status: string | null;
     happened_on: string | null;
     created_at: string;
   }>(
-    "SELECT id, title, body, kind, permit_number, permit_type, happened_on, created_at FROM home_history WHERE user_id = ? ORDER BY created_at DESC",
+    "SELECT id, title, body, kind, permit_number, permit_type, contractor_name, permit_status, happened_on, created_at FROM home_history WHERE user_id = ? ORDER BY created_at DESC",
     [user.id],
   ).map((row) => ({
     id: row.id,
@@ -3911,6 +3914,8 @@ app.get("/api/home-history", requireAuth, h((req, res) => {
     kind: row.kind,
     permitNumber: row.permit_number,
     permitType: row.permit_type,
+    contractorName: row.contractor_name,
+    permitStatus: row.permit_status,
     happenedOn: row.happened_on,
     createdAt: row.created_at,
   }));
@@ -3923,23 +3928,36 @@ app.post("/api/home-history", requireAuth, h((req, res) => {
   const body = bodyOf(req);
   const title = requiredText(body.title, "Title", 80);
   const kind = optionalText(body.kind, 20) === "permit" ? "permit" : "note";
+  const permitNumber = kind === "permit" ? optionalText(body.permitNumber, 40) || null : null;
+  if (permitNumber) {
+    const existing = get<{ id: string }>(
+      "SELECT id FROM home_history WHERE user_id = ? AND kind = 'permit' AND permit_number = ?",
+      [user.id, permitNumber],
+    );
+    if (existing) {
+      res.status(200).json({ id: existing.id, saved: true, duplicate: true });
+      return;
+    }
+  }
   const id = uid("hist");
   run(
-    `INSERT INTO home_history (id, user_id, title, body, kind, permit_number, permit_type, happened_on, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO home_history (id, user_id, title, body, kind, permit_number, permit_type, contractor_name, permit_status, happened_on, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       user.id,
       title,
       optionalText(body.body, 500) || null,
       kind,
-      kind === "permit" ? optionalText(body.permitNumber, 40) || null : null,
+      permitNumber,
       kind === "permit" ? optionalText(body.permitType, 40) || null : null,
+      kind === "permit" ? optionalText(body.contractorName, 80) || null : null,
+      kind === "permit" ? optionalText(body.permitStatus, 20) || null : null,
       optionalText(body.happenedOn, 20) || null,
       now(),
     ],
   );
-  res.status(201).json({ id });
+  res.status(201).json({ id, saved: true, duplicate: false });
 }));
 
 app.post("/api/bookings/:id/wrap", requireAuth, h((req, res) => {
@@ -3960,6 +3978,7 @@ app.post("/api/bookings/:id/wrap", requireAuth, h((req, res) => {
 }));
 
 mountCredentialRoutes(app, requireAuth);
+mountPermitRoutes(app);
 
 app.use("/api", platform);
 
