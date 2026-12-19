@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { circleColorKey, circleTone } from "../shared/circle-color";
 import { circleAreaLabel } from "../shared/circle-area";
+import { overlapBadgeCopy, overlapHasShare } from "../shared/overlap-badge";
 import { AreaBadge, TopProBadge } from "./ui";
 import { RoleBadge } from "./role-badge";
 
@@ -260,10 +261,6 @@ export function circleSizeScale(circle: Pick<ClusterCircle, "memberCount">) {
   return SIZE_MIN_SCALE + (SIZE_MAX_SCALE - SIZE_MIN_SCALE) * t;
 }
 
-function sharedCount(overlap: ClusterOverlap) {
-  return overlap.pros.length + (overlap.members?.length ?? 0);
-}
-
 function placeOverlapNodes(
   overlaps: ClusterOverlap[],
   byId: Map<string, Placed>,
@@ -279,7 +276,7 @@ function placeOverlapNodes(
       y: (left.cy + right.cy) / 2,
     }];
   });
-  const minDist = 66;
+  const minDist = 80;
   for (let step = 0; step < 24; step += 1) {
     for (let i = 0; i < nodes.length; i += 1) {
       for (let j = i + 1; j < nodes.length; j += 1) {
@@ -303,11 +300,6 @@ function placeOverlapNodes(
     }
   }
   return nodes;
-}
-
-function sharedLine(overlap: ClusterOverlap) {
-  const count = sharedCount(overlap);
-  return `${count} shared`;
 }
 
 function ProLine({ pro }: { pro: ClusterPro }) {
@@ -379,7 +371,7 @@ export function CircleCluster({
   const visibleOverlaps = directOpen
     ? []
     : overlaps
-        .filter((overlap) => byId.has(overlap.clubs[0]) && byId.has(overlap.clubs[1]) && sharedCount(overlap) > 0)
+        .filter((overlap) => byId.has(overlap.clubs[0]) && byId.has(overlap.clubs[1]) && overlapHasShare(overlap))
         .slice(0, 6);
   const open = visibleOverlaps.find((overlap) => overlap.clubs.join("|") === openKey) ?? null;
   const previewId = directOpen ? null : pinnedId ?? (tapMode ? null : hoverId);
@@ -508,18 +500,28 @@ export function CircleCluster({
             </span>
           );
         })}
-        {placeOverlapNodes(visibleOverlaps, byId).map((node) => (
+        {placeOverlapNodes(visibleOverlaps, byId).map((node) => {
+          const badge = overlapBadgeCopy(node.overlap);
+          return (
             <button
               key={node.key}
               type="button"
               className={openKey === node.key ? "overlap-node on" : "overlap-node"}
               style={{ left: node.x, top: node.y }}
-              aria-label={sharedLine(node.overlap)}
+              data-testid="overlap-node"
+              data-kind={badge.kind}
+              data-count={badge.count}
+              aria-label={badge.aria}
+              aria-expanded={openKey === node.key}
               onClick={() => toggleOverlap(node.key)}
             >
-              <span className="overlap-count">{sharedCount(node.overlap)} shared</span>
+              <span className="overlap-count">
+                <span className="overlap-count-num">{badge.count}</span>
+                <span className="overlap-count-label">{badge.label}</span>
+              </span>
             </button>
-        ))}
+          );
+        })}
         {canCreate && placed.plus && (
           <Link
             className="ring ring-new"
@@ -572,10 +574,10 @@ export function CircleCluster({
               <h3>
                 {byId.get(open.clubs[0])?.circle.name} and {byId.get(open.clubs[1])?.circle.name}
               </h3>
-              <h3 className="preview-heading">Pros</h3>
+              <h3 className="preview-heading">Shared pros</h3>
               {open.pros.map((pro) => <ProLine key={pro.id} pro={pro} />)}
               {open.pros.length === 0 && <p className="muted">No shared pros in this overlap.</p>}
-              <h3 className="preview-heading">Members</h3>
+              <h3 className="preview-heading">Shared members</h3>
               {(open.members ?? []).map((member) => <MemberLine key={member.id} member={member} />)}
               {(open.members ?? []).length === 0 && <p className="muted">No shared members listed for this overlap.</p>}
             </div>
