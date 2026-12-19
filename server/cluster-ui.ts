@@ -62,6 +62,18 @@ async function assertHeroCopy(page: Page, selector: string, label: string) {
   assert(!/your people/i.test(text), `${label}: your people pitch is gone, saw ${text}`);
 }
 
+async function assertCircleWalkthroughCopy(page: Page, label: string) {
+  await page.waitForSelector("[data-testid='walkthrough']");
+  const text = await page.$eval("[data-testid='walkthrough']", (node) => node.textContent || "");
+  assert(text.includes("A circle is people you already know"), `${label}: circle walkthrough title is present, saw ${text}`);
+  assert(
+    text.includes("Everyone in your circle shares the sitters, lawn crews, pool techs, and other pros they trust. It stays private to the people you invite."),
+    `${label}: circle walkthrough uses the approved share sentence, saw ${text}`,
+  );
+  assert(!text.includes("Everyone in it shares"), `${label}: old circle share sentence is gone, saw ${text}`);
+  assert(!text.includes("Everyone in the circle shares"), `${label}: alternate old circle share sentence is gone, saw ${text}`);
+}
+
 async function assertPrivacyPromiseCopy(page: Page, label: string) {
   await page.waitForSelector("[data-testid='privacy-promise']");
   const notes = await page.$$eval("[data-testid='privacy-promise']", (nodes) =>
@@ -312,6 +324,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='circle-cluster']");
     const skip = await page.$("[data-testid='walkthrough'] button");
     if (skip) {
+      await assertCircleWalkthroughCopy(page, "onboarding walkthrough");
       await assertPrivacyPromiseCopy(page, "onboarding walkthrough");
       await skip.click();
     }
@@ -319,6 +332,10 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.evaluate("document.fonts.ready");
     await assertHeroCopy(page, "[data-testid='client-home'] .page-head-home", "member home");
     await assertPrivacyPromiseCopy(page, "member home");
+    await page.goto(`${uiBase}/help`, { waitUntil: "networkidle0" });
+    await assertCircleWalkthroughCopy(page, "help walkthrough");
+    await page.goto(`${uiBase}/home`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='circle-cluster']");
     await assertNoOverlapNodes(page, "[data-testid='circle-cluster']", "desktop home");
     await assertUniformSpacedRings(page, "[data-testid='circle-cluster']", "desktop home");
     await assertRingTextClear(page, "[data-testid='circle-cluster']", "desktop home");
