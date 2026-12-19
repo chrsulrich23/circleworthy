@@ -112,7 +112,7 @@ export function BookPage() {
           date,
           startTime,
           endTime,
-          childIds: selected,
+          childIds: category === "babysitting" ? selected : [],
           hourlyRateCents: mode === "estimate" ? 100 : mode === "per_job" ? hold || 100 : provider.hourlyRateCents ?? 0,
           requirements: notes,
           instructions: notes,

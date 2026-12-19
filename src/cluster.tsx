@@ -5,6 +5,7 @@ import { circleAreaLabel } from "../shared/circle-area";
 import { sharedCirclesLabel, sharedProsAcrossCircles, sharedProsCountLabel } from "../shared/shared-pros";
 import { AreaBadge, TopProBadge } from "./ui";
 import { RoleBadge } from "./role-badge";
+import { memberSinceLabel } from "./format";
 
 export type ClusterPro = {
   id: string;
@@ -24,7 +25,7 @@ export type ClusterCircle = {
   area?: string | null;
   city?: string | null;
   pros?: ClusterPro[];
-  members?: { id: string; name: string }[];
+  members?: { id: string; name: string; createdAt?: string | null }[];
   membersPrivate?: boolean;
   unreadCount?: number;
   customersServedCount?: number;
@@ -33,7 +34,7 @@ export type ClusterCircle = {
 export type ClusterOverlap = {
   clubs: [string, string];
   pros: ClusterPro[];
-  members?: { id: string; name: string }[];
+  members?: { id: string; name: string; createdAt?: string | null }[];
 };
 
 function initials(name: string) {
@@ -75,13 +76,15 @@ function ProLine({ pro }: { pro: ClusterPro }) {
   );
 }
 
-function MemberLine({ member }: { member: { id: string; name: string } }) {
+function MemberLine({ member }: { member: { id: string; name: string; createdAt?: string | null } }) {
+  const since = memberSinceLabel(member.createdAt);
   return (
     <p className="preview-pro" data-testid="preview-member">
       <span className="overlap-face" aria-hidden="true">{initials(member.name)}</span>
       <span className="preview-copy">
         <strong>{member.name}</strong>
         <RoleBadge role="parent" />
+        {since && <span className="preview-service" data-testid="member-since">{since}</span>}
       </span>
     </p>
   );

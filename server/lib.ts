@@ -376,6 +376,7 @@ export function userDto(user: UserRow, level: "card" | "self" | "contact") {
     topPro: badge.topPro,
     teenPro: user.guardian_consent_status === "approved",
     careOnly: user.role === "sitter" ? providerIsCareOnly(user.id) : false,
+    createdAt: user.created_at,
     ...publicTrust(user),
   };
   if (level === "card") return applyCarePrivacy(user, card);
@@ -1041,13 +1042,14 @@ export function bookingDto(booking: BookingRow, user: UserRow, opts?: { reviews?
   if (!access) return null;
   const privateView = access === "parent" || access === "sitter" || access === "admin";
   const careVisit = isCareCategory(booking.category);
+  const babysitting = booking.category === brand.firstCategory;
   const reviews = (opts?.reviews === false ? [] : reviewsFor(booking.id)).map((review) =>
     careVisit ? { ...review, photoUrl: null } : review,
   );
   const mine = reviews.find((review) => review.authorId === user.id) ?? null;
   const seesFee = access === "sitter" || access === "admin";
   const split = seesFee ? splitAmount(booking.total_cents, feePercentFor(booking.category)) : null;
-  const kids = privateView ? JSON.parse(booking.kids_json || "[]") : null;
+  const kids = babysitting && privateView ? JSON.parse(booking.kids_json || "[]") : null;
   return {
     id: booking.id,
     clubId: booking.club_id,
@@ -1060,7 +1062,7 @@ export function bookingDto(booking: BookingRow, user: UserRow, opts?: { reviews?
     startTime: booking.start_time,
     endTime: booking.end_time,
     homeBy: booking.home_by,
-    kidsCount: booking.kids_count,
+    kidsCount: babysitting ? booking.kids_count : 0,
     kids,
     requirements: booking.requirements ?? "",
     instructions: privateView ? booking.instructions ?? "" : null,
@@ -1371,8 +1373,8 @@ export function parseJob(user: UserRow, body: Record<string, unknown>, category:
   if (errors.length) throw new HttpError(400, errors[0]);
   const specialties = cleanSubServices(body.specialties);
   if (specialties.length) clean.specialties = specialties.join(", ");
-  const babysitting = category === brand.firstCategory;
-  const childIds = Array.isArray(body.childIds) ? body.childIds.map(String) : [];
+  const babysitting = category === brand.firstCategory && isCareCategory(category);
+  const childIds = babysitting && Array.isArray(body.childIds) ? body.childIds.map(String) : [];
   const kids = babysitting ? snapshotKids(user.id, childIds) : [];
   let kidsCount = kids.length;
   if (babysitting && !kidsCount) {
@@ -1381,6 +1383,9 @@ export function parseJob(user: UserRow, body: Record<string, unknown>, category:
       throw new HttpError(400, "Choose the kids who will be home, or enter how many.");
     }
     kidsCount = count;
+  }
+  if (!isCareCategory(category) || !babysitting) {
+    kidsCount = 0;
   }
   const hours = hoursBetween(startTime, endTime);
   return {
@@ -1395,7 +1400,7 @@ export function parseJob(user: UserRow, body: Record<string, unknown>, category:
     total: totalCents(hourlyRateCents, hours),
     pricingMode: "hourly",
     kidsCount,
-    kidsJson: JSON.stringify(kids),
+    kidsJson: kidsCount && babysitting ? JSON.stringify(kids) : "[]",
     detailsJson: JSON.stringify(clean),
     address: [user.address, user.city, user.state, user.zip].filter(Boolean).join(", "),
     neighborhood: optionalText(body.neighborhood, 80),
@@ -1444,6 +1449,8 @@ export function insertBooking(input: {
 }) {
   const id = input.id ?? uid("book");
   const ts = now();
+  const category = input.category || brand.firstCategory;
+  const keepKids = category === brand.firstCategory && isCareCategory(category);
   run(
     `INSERT INTO bookings (
       id, club_id, category, parent_id, provider_id, kind, status,
@@ -1454,7 +1461,7 @@ export function insertBooking(input: {
     [
       id,
       input.clubId,
-      input.category || brand.firstCategory,
+      category,
       input.parentId,
       input.providerId,
       input.kind,
@@ -1463,8 +1470,8 @@ export function insertBooking(input: {
       input.draft.startTime,
       input.draft.endTime,
       input.draft.homeBy,
-      input.draft.kidsCount,
-      input.draft.kidsJson,
+      keepKids ? input.draft.kidsCount : 0,
+      keepKids ? input.draft.kidsJson : "[]",
       input.draft.requirements,
       input.draft.instructions,
       input.draft.hourlyRateCents,
@@ -1791,19 +1798,20 @@ function vouchCountMap(providerIds: string[], clubIds: string[]) {
 }
 
 export function membersForCircles(clubIds: string[], viewer: UserRow) {
-  const result = new Map<string, { id: string; name: string }[]>();
+  const result = new Map<string, { id: string; name: string; createdAt: string | null }[]>();
   if (!clubIds.length || viewer.role === "sitter") return result;
   const marks = clubIds.map(() => "?").join(", ");
   const rows = all<{
     club_id: string;
     user_id: string;
     name: string;
+    created_at: string;
     hide_members: number;
     hide_profile: number;
     is_admin: number;
     kind: string | null;
   }>(
-    `SELECT cm.club_id, u.id AS user_id, u.name,
+    `SELECT cm.club_id, u.id AS user_id, u.name, u.created_at,
             IFNULL(c.hide_members, 0) AS hide_members,
             IFNULL(cm.hide_profile, 0) AS hide_profile,
             IFNULL((SELECT is_admin FROM club_members mine WHERE mine.club_id = c.id AND mine.user_id = ?), 0) AS is_admin,
@@ -1821,7 +1829,7 @@ export function membersForCircles(clubIds: string[], viewer: UserRow) {
     if (row.hide_profile === 1 && row.is_admin !== 1 && row.user_id !== viewer.id) continue;
     const list = result.get(row.club_id) ?? [];
     if (list.some((item) => item.id === row.user_id)) continue;
-    list.push({ id: row.user_id, name: row.name });
+    list.push({ id: row.user_id, name: row.name, createdAt: row.created_at });
     result.set(row.club_id, list);
   }
   return result;

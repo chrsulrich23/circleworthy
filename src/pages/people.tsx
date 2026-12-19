@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { demoAccounts, demoPassword } from "../../shared/demo";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { childLabel, dayNames, dayShort, dollarsToCents, formatTime, isoOffset } from "../format";
+import { childLabel, dayNames, dayShort, dollarsToCents, formatTime, isoOffset, memberSinceLabel } from "../format";
 import { anchorCents, ballparkNote, type PricingMode } from "../../shared/price";
 import { PriceGapFlag, PriceTag } from "../price";
 import { isCareCategory } from "../../shared/care";
@@ -342,7 +342,7 @@ export function SitterPage() {
           date,
           startTime: slot.start,
           endTime: slot.end,
-          childIds: selected,
+          childIds: requestCategory === "babysitting" ? selected : [],
           hourlyRateCents: (data?.sitter.pricingMode ?? "hourly") === "estimate" ? 100 : (data?.sitter.pricingMode === "per_job" ? anchorCents(data.sitter) ?? 100 : dollarsToCents(rate)),
           requirements,
           instructions,
@@ -383,6 +383,9 @@ export function SitterPage() {
           {sitter.topPro && <TopProBadge />}
           {!sitter.careOnly && sitter.companyName && <p className="company-name" data-testid="company-name">{sitter.companyName}</p>}
           <p className="muted">{sitter.city}{sitter.age ? ` · ${sitter.age}` : ""}</p>
+          {memberSinceLabel(sitter.createdAt) && (
+            <p className="small muted" data-testid="member-since">{memberSinceLabel(sitter.createdAt)}</p>
+          )}
           {!sitter.careOnly && <WebsiteLink website={sitter.website} />}
           {sitter.teenPro && <span className="pill pill-neutral">Parent-approved teen pro</span>}
           <ScoreLine score={sitter} />
@@ -526,7 +529,7 @@ export function SitterPage() {
             </label>
           )}
           {shared.length === 0 && <p className="notice">Outside your circles. The request still goes straight to {sitter.name.split(" ")[0]}.</p>}
-          {requestCategory === "babysitting" && children.length > 0 ? (
+          {isCareCategory(requestCategory) && requestCategory === "babysitting" && children.length > 0 && (
             <fieldset className="kid-pick" data-testid="which-kids">
               <legend>Which kids?</legend>
               <div className="checks">
@@ -538,15 +541,6 @@ export function SitterPage() {
                 ))}
               </div>
             </fieldset>
-          ) : (
-            <div className="checks">
-              {children.map((child) => (
-                <label key={child.id} className="check">
-                  <input type="checkbox" checked={selected.includes(child.id)} onChange={() => setSelected((current) => current.includes(child.id) ? current.filter((item) => item !== child.id) : [...current, child.id])} />
-                  <span>{child.name}</span>
-                </label>
-              ))}
-            </div>
           )}
           {(data.services ?? []).length > 1 && (
             <label className="field"><span>Service</span>
@@ -622,6 +616,7 @@ export function ProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [kid, setKid] = useState({ name: "", age: "", gender: "", allergies: "", medications: "", notes: "", bedtime: "" });
+  const [kidsChoice, setKidsChoice] = useState<boolean | null>(null);
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [circles, setCircles] = useState<{ clubs: ClubSummary[]; overlaps: ClusterOverlap[] } | null>(null);
   useEffect(() => {
@@ -783,6 +778,9 @@ export function ProfilePage() {
         </div>
         {user.teenPro && <span className="pill pill-neutral">Parent-approved teen pro</span>}
         <p className="muted">{user.email}</p>
+        {memberSinceLabel(user.createdAt) && (
+          <p className="small muted" data-testid="member-since">{memberSinceLabel(user.createdAt)}</p>
+        )}
       </header>
       <div className="row">
         <span data-testid="profile-avatar"><Avatar name={user.name} src={user.photoUrl} size={72} /></span>
@@ -999,29 +997,50 @@ export function ProfilePage() {
       )}
       <DeleteAccount />
       {user.role === "parent" && (
-        <section className="stack">
-          <h2>Kids</h2>
-          {children.map((child) => <KidEditor key={child.id} child={child} onChange={refresh} />)}
-          <form className="card stack" style={{ padding: 14 }} onSubmit={addKid}>
-            <strong>Add a child</strong>
-            <label className="field"><span>Name</span><input value={kid.name} onChange={(event) => setKid({ ...kid, name: event.target.value })} required /></label>
-            <div className="row">
-              <label className="field"><span>Age</span><input inputMode="numeric" value={kid.age} onChange={(event) => setKid({ ...kid, age: event.target.value })} /></label>
-              <label className="field">
-                <span>Boy or girl</span>
-                <select data-testid="child-gender" value={kid.gender} onChange={(event) => setKid({ ...kid, gender: event.target.value })}>
-                  <option value="">Not specified</option>
-                  <option value="boy">Boy</option>
-                  <option value="girl">Girl</option>
-                </select>
-              </label>
-            </div>
-            <label className="field"><span>Allergies</span><input value={kid.allergies} onChange={(event) => setKid({ ...kid, allergies: event.target.value })} /></label>
-            <label className="field"><span>Medications</span><input value={kid.medications} onChange={(event) => setKid({ ...kid, medications: event.target.value })} /></label>
-            <label className="field"><span>Notes</span><input value={kid.notes} onChange={(event) => setKid({ ...kid, notes: event.target.value })} /></label>
-            <label className="field"><span>Bedtime</span><input type="time" value={kid.bedtime} onChange={(event) => setKid({ ...kid, bedtime: event.target.value })} /></label>
-            <button className="btn btn-ghost">Add</button>
-          </form>
+        <section className="stack" data-testid="profile-kids">
+          <div className="card discover-row" data-testid="kids-toggle">
+            <label htmlFor="has-kids-toggle">
+              <strong>I have kids (for babysitting bookings)</strong>
+              <span className="muted small" style={{ display: "block" }}>Private — only shared with the babysitter you book</span>
+            </label>
+            <span className="switch">
+              <input
+                id="has-kids-toggle"
+                data-testid="kids-toggle-input"
+                type="checkbox"
+                aria-label="I have kids (for babysitting bookings)"
+                checked={kidsChoice ?? children.length > 0}
+                onChange={(event) => setKidsChoice(event.target.checked)}
+              />
+              <span />
+            </span>
+          </div>
+          {(kidsChoice ?? children.length > 0) && (
+            <>
+              <h2>Kids</h2>
+              {children.map((child) => <KidEditor key={child.id} child={child} onChange={refresh} />)}
+              <form className="card stack" style={{ padding: 14 }} onSubmit={addKid} data-testid="add-child-form">
+                <strong>Add a child</strong>
+                <label className="field"><span>Name</span><input value={kid.name} onChange={(event) => setKid({ ...kid, name: event.target.value })} required /></label>
+                <div className="row">
+                  <label className="field"><span>Age</span><input inputMode="numeric" value={kid.age} onChange={(event) => setKid({ ...kid, age: event.target.value })} /></label>
+                  <label className="field">
+                    <span>Boy or girl</span>
+                    <select data-testid="child-gender" value={kid.gender} onChange={(event) => setKid({ ...kid, gender: event.target.value })}>
+                      <option value="">Not specified</option>
+                      <option value="boy">Boy</option>
+                      <option value="girl">Girl</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="field"><span>Allergies</span><input value={kid.allergies} onChange={(event) => setKid({ ...kid, allergies: event.target.value })} /></label>
+                <label className="field"><span>Medications</span><input value={kid.medications} onChange={(event) => setKid({ ...kid, medications: event.target.value })} /></label>
+                <label className="field"><span>Notes</span><input value={kid.notes} onChange={(event) => setKid({ ...kid, notes: event.target.value })} /></label>
+                <label className="field"><span>Bedtime</span><input type="time" value={kid.bedtime} onChange={(event) => setKid({ ...kid, bedtime: event.target.value })} /></label>
+                <button className="btn btn-ghost">Add</button>
+              </form>
+            </>
+          )}
         </section>
       )}
       <section className="stack" data-testid="profile-reviews">

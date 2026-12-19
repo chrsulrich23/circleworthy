@@ -262,7 +262,9 @@ export function JobSheet() {
             {booking.kids.map((kid) => <KidRow key={kid.id || kid.name} kid={kid} />)}
           </div>
         )}
-        {!booking.kids && <p className="muted">{booking.kidsCount} children. Details unlock for the assigned sitter.</p>}
+        {booking.category === "babysitting" && !booking.kids && booking.kidsCount > 0 && (
+          <p className="muted">{booking.kidsCount} children. Details unlock for the assigned sitter.</p>
+        )}
       </section>
       <RouteStatus
         booking={booking}

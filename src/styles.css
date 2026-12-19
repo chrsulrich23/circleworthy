@@ -671,6 +671,7 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .preview-copy { display: grid; min-width: 0; }
 .preview-copy strong { font-size: 0.95rem; }
 .preview-company, .preview-service { color: #5C6E75; font-size: 0.8rem; font-weight: 650; }
+.member-since { color: var(--soft); font-size: 0.8rem; font-weight: 650; }
 .circle-links { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 8px 10px; }
 .circle-chip {
   display: inline-flex;
