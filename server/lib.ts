@@ -10,6 +10,7 @@ import { categoryBySlug, cleanSubServices, jobFields, readDetails, readSubServic
 import { anchorCents, normalizePricingMode, priceHeadline, type PricingMode } from "../shared/price.ts";
 import { hoursBetween, totalCents } from "../shared/time.ts";
 import { isCareCategory, isCareOnly } from "../shared/care.ts";
+import { coiIsCurrent, insuredThroughLabel } from "../shared/credentials.ts";
 import { safeWebsite } from "../shared/website.ts";
 import { all, get, run, uid, now } from "./db.ts";
 import { sendMail } from "./mail.ts";
@@ -77,6 +78,18 @@ export type UserRow = {
   free_estimates: number;
   typical_reply_label: string | null;
   show_top_pro_badge?: number | null;
+  license_type: string | null;
+  license_verified: number;
+  license_verified_at: string | null;
+  license_status: string | null;
+  license_doc_name: string | null;
+  license_doc_mime: string | null;
+  coi_coverage_type: string | null;
+  coi_expires_on: string | null;
+  coi_doc_name: string | null;
+  coi_doc_mime: string | null;
+  coi_reminder_sent_at: string | null;
+  inspectbid_opt_in: number;
   deleted_at: string | null;
   created_at: string;
 };
@@ -396,7 +409,28 @@ export function userDto(user: UserRow, level: "card" | "self" | "contact") {
     brokerage: user.brokerage,
     serviceArea: area,
     typicalReplyLabel: user.typical_reply_label,
-    ...licenseDetails(user),
+    ...selfCredentialDetails(user),
+    coiExpired: user.role === "sitter" && !providerIsCareOnly(user.id) && Boolean(user.coi_expires_on) && !coiIsCurrent(user.coi_expires_on),
+    coiExpiring:
+      user.role === "sitter" &&
+      !providerIsCareOnly(user.id) &&
+      Boolean(user.coi_expires_on) &&
+      coiIsCurrent(user.coi_expires_on) &&
+      insuredThroughLabel(user.coi_expires_on) !== null &&
+      (() => {
+        const days = user.coi_expires_on
+          ? Math.round(
+              (Date.UTC(
+                Number(user.coi_expires_on.slice(0, 4)),
+                Number(user.coi_expires_on.slice(5, 7)) - 1,
+                Number(user.coi_expires_on.slice(8, 10)),
+              ) -
+                Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())) /
+                86400000,
+            )
+          : null;
+        return days != null && days >= 0 && days <= 30;
+      })(),
   });
 }
 
@@ -434,6 +468,16 @@ function applyCarePrivacy<T extends Record<string, unknown>>(user: UserRow, card
     licenseNumber: null,
     licenseState: null,
     insuranceCarrier: null,
+    licenseVerified: false,
+    licenseType: null,
+    insuredThrough: null,
+    coiExpired: false,
+    coiExpiring: false,
+    inspectbidOptIn: false,
+    hasLicenseDocument: false,
+    hasCoiDocument: false,
+    coiExpiresOn: null,
+    coiCoverageType: null,
   };
 }
 
@@ -477,27 +521,71 @@ export function normalizeSocialUrl(kind: "facebook" | "instagram", value: unknow
   return `https://${canonical}${path}`;
 }
 
-export function publicTrust(user: Pick<UserRow, "id" | "role" | "date_of_birth" | "guardian_consent_status" | "facebook_url" | "instagram_url" | "license_number" | "insured" | "price_range_label" | "free_estimates" | "typical_reply_label">) {
+function insuranceCurrent(user: Pick<UserRow, "insured" | "coi_expires_on">) {
+  if (user.insured !== 1) return false;
+  if (!user.coi_expires_on) return true;
+  return coiIsCurrent(user.coi_expires_on);
+}
+
+export function publicTrust(user: Pick<UserRow, "id" | "role" | "date_of_birth" | "guardian_consent_status" | "facebook_url" | "instagram_url" | "license_number" | "insured" | "price_range_label" | "free_estimates" | "typical_reply_label" | "license_verified" | "license_type" | "coi_expires_on">) {
   const minor = proIsMinor(user);
+  const careOnly = user.role === "sitter" ? providerIsCareOnly(user.id) : false;
+  const insured = !minor && !careOnly && insuranceCurrent(user);
+  const through = insured && user.coi_expires_on ? insuredThroughLabel(user.coi_expires_on) : null;
   return {
     facebookUrl: minor ? null : user.facebook_url,
     instagramUrl: minor ? null : user.instagram_url,
-    licensed: !minor && Boolean(user.license_number?.trim()),
-    insured: !minor && user.insured === 1,
+    licensed: !minor && !careOnly && Boolean(user.license_number?.trim()),
+    insured,
+    licenseVerified: !minor && !careOnly && user.license_verified === 1,
+    licenseType: !minor && !careOnly ? user.license_type : null,
+    insuredThrough: through,
     priceRangeLabel: user.role === "sitter" ? user.price_range_label : null,
     freeEstimates: user.role === "sitter" && user.free_estimates === 1,
     typicalReply: user.role === "sitter" ? replyLabelFor(user) : null,
   };
 }
 
-export function licenseDetails(user: Pick<UserRow, "role" | "date_of_birth" | "guardian_consent_status" | "license_number" | "license_state" | "insurance_carrier">) {
-  if (proIsMinor(user)) {
-    return { licenseNumber: null, licenseState: null, insuranceCarrier: null };
+export function licenseDetails(user: Pick<UserRow, "id" | "role" | "date_of_birth" | "guardian_consent_status" | "license_number" | "license_state" | "insurance_carrier" | "license_type" | "license_verified" | "coi_expires_on" | "coi_coverage_type" | "license_doc_name" | "coi_doc_name" | "inspectbid_opt_in" | "insured">) {
+  if (proIsMinor(user) || (user.role === "sitter" && providerIsCareOnly(user.id))) {
+    return {
+      licenseNumber: null,
+      licenseState: null,
+      insuranceCarrier: null,
+      licenseType: null,
+      licenseVerified: false,
+      coiExpiresOn: null,
+      coiCoverageType: null,
+      insuredThrough: null,
+      hasLicenseDocument: false,
+      hasCoiDocument: false,
+      inspectbidOptIn: false,
+    };
   }
+  const insured = insuranceCurrent(user);
   return {
     licenseNumber: user.license_number,
     licenseState: user.license_state,
     insuranceCarrier: user.insurance_carrier,
+    licenseType: user.license_type,
+    licenseVerified: user.license_verified === 1,
+    coiExpiresOn: user.coi_expires_on,
+    coiCoverageType: user.coi_coverage_type,
+    insuredThrough: insured && user.coi_expires_on ? insuredThroughLabel(user.coi_expires_on) : null,
+      hasLicenseDocument: false,
+      hasCoiDocument: false,
+      inspectbidOptIn: false,
+    };
+}
+
+export function selfCredentialDetails(user: UserRow) {
+  const details = licenseDetails(user);
+  if (user.role !== "sitter" || providerIsCareOnly(user.id) || proIsMinor(user)) return details;
+  return {
+    ...details,
+    hasLicenseDocument: Boolean(user.license_doc_name),
+    hasCoiDocument: Boolean(user.coi_doc_name),
+    inspectbidOptIn: user.inspectbid_opt_in === 1,
   };
 }
 
@@ -1686,6 +1774,43 @@ export function prosForCircles(clubIds: string[]) {
   return result;
 }
 
+export function membersForCircles(clubIds: string[], viewer: UserRow) {
+  const result = new Map<string, { id: string; name: string }[]>();
+  if (!clubIds.length || viewer.role === "sitter") return result;
+  const marks = clubIds.map(() => "?").join(", ");
+  const rows = all<{
+    club_id: string;
+    user_id: string;
+    name: string;
+    hide_members: number;
+    hide_profile: number;
+    is_admin: number;
+    kind: string | null;
+  }>(
+    `SELECT cm.club_id, u.id AS user_id, u.name,
+            IFNULL(c.hide_members, 0) AS hide_members,
+            IFNULL(cm.hide_profile, 0) AS hide_profile,
+            IFNULL((SELECT is_admin FROM club_members mine WHERE mine.club_id = c.id AND mine.user_id = ?), 0) AS is_admin,
+            c.kind
+     FROM club_members cm
+     JOIN users u ON u.id = cm.user_id
+     JOIN clubs c ON c.id = cm.club_id
+     WHERE cm.club_id IN (${marks}) AND u.role = 'parent' AND u.deleted_at IS NULL
+     ORDER BY u.name`,
+    [viewer.id, ...clubIds],
+  );
+  for (const row of rows) {
+    const privateClub = row.kind === "business" || row.kind === "agents" || row.hide_members === 1;
+    if (privateClub && row.is_admin !== 1 && row.user_id !== viewer.id) continue;
+    if (row.hide_profile === 1 && row.is_admin !== 1 && row.user_id !== viewer.id) continue;
+    const list = result.get(row.club_id) ?? [];
+    if (list.some((item) => item.id === row.user_id)) continue;
+    list.push({ id: row.user_id, name: row.name });
+    result.set(row.club_id, list);
+  }
+  return result;
+}
+
 export function clubsFor(user: UserRow) {
   const clubs = all<ClubListRow>(
     `SELECT c.id, c.name, c.description, c.category, c.city, c.area, c.kind, c.business_name, c.color, c.join_policy, c.invite_policy, c.hide_members,
@@ -1703,11 +1828,13 @@ export function clubsFor(user: UserRow) {
   ).map(clubListDto);
   const ids = clubs.map((club) => club.id);
   const pros = prosForCircles(ids);
+  const members = membersForCircles(ids, user);
   const unread = unreadCounts(user.id, ids);
   const served = user.role === "sitter" ? customersServedFor(user.id, ids) : null;
   return clubs.map((club) => ({
     ...club,
     pros: user.role === "sitter" ? [] : (pros.get(club.id) ?? []),
+    members: user.role === "sitter" ? [] : (members.get(club.id) ?? []),
     unreadCount: unread.get(club.id) ?? 0,
     ...(served ? { customersServedCount: served.get(club.id) ?? 0 } : {}),
   }));

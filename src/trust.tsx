@@ -17,6 +17,8 @@ export function SocialLinks({ facebookUrl, instagramUrl }: { facebookUrl?: strin
 export function TrustLine(props: {
   licensed?: boolean;
   insured?: boolean;
+  licenseVerified?: boolean;
+  insuredThrough?: string | null;
   licenseNumber?: string | null;
   licenseState?: string | null;
   insuranceCarrier?: string | null;
@@ -25,10 +27,12 @@ export function TrustLine(props: {
   typicalReply?: string | null;
 }) {
   const badge = props.licensed && props.insured ? "Licensed & Insured" : props.licensed ? "Licensed" : props.insured ? "Insured" : null;
-  if (!badge && !props.priceRangeLabel && !props.freeEstimates && !props.typicalReply && !props.licenseNumber) return null;
+  if (!badge && !props.licenseVerified && !props.insuredThrough && !props.priceRangeLabel && !props.freeEstimates && !props.typicalReply && !props.licenseNumber) return null;
   return (
     <span className="trust-line" data-testid="trust-line">
       <span className="checks">
+        {props.licenseVerified && <span className="pill pill-trust" data-testid="license-verified-badge">License Verified</span>}
+        {props.insuredThrough && <span className="pill pill-trust" data-testid="insured-through-badge">{props.insuredThrough}</span>}
         {badge && <span className="pill pill-trust">{badge}</span>}
         {props.freeEstimates && <span className="pill pill-neutral">Free estimates</span>}
       </span>

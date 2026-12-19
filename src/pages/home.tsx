@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
 import { MorningCard, RouteStatus } from "../pro-demo";
+import { RepairQuotesPanel } from "../repair-quotes";
 import type { ClubSummary, MorningSummary } from "../types";
 
 type HomeData = {
@@ -26,6 +27,7 @@ type HomeData = {
   unreadNotifications?: number;
   reach?: { circles: number; sharedIn: number } | null;
   morning?: MorningSummary | null;
+  coiReminder?: { due: boolean; expired: boolean; message: string | null } | null;
 };
 
 function attention(booking: Booking, user: User) {
@@ -129,6 +131,11 @@ export function Home() {
         </div>
       )}
       {provider && data?.morning && <MorningCard morning={data.morning} />}
+      {provider && !user.careOnly && data?.coiReminder?.due && data.coiReminder.message && (
+        <div className="nudge-bar" data-testid="coi-reminder-banner">
+          <span>{data.coiReminder.message} <Link to="/profile">Update insurance</Link></span>
+        </div>
+      )}
       {!provider && upcoming.length > 0 && (
         <section className="coming-up stack" data-testid="coming-up">
           <h2>Coming up</h2>
@@ -177,6 +184,7 @@ export function Home() {
       </div>
       <div className="home-side stack-lg">
       {user.role === "parent" && <Link className="btn btn-clay btn-block home-book" to="/book">Book someone</Link>}
+      {provider && !user.careOnly && <RepairQuotesPanel />}
       {provider ? (
         <section className="stack">
           <h2>Do this next</h2>

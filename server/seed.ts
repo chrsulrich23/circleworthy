@@ -3,6 +3,7 @@ import { brand } from "../shared/brand.ts";
 import { catalog } from "../shared/catalog.ts";
 import { demoAccounts, demoPassword } from "../shared/demo.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
+import { ensureCredentials } from "./seed-credentials.ts";
 import { ensureScale } from "./seed-scale.ts";
 import { all, clearAllTables, get, run, transaction } from "./db.ts";
 import { hashPassword, notify } from "./lib.ts";
@@ -867,7 +868,7 @@ export function seed() {
         description: "Neighbors around Silver Springs. The group chat for a leak, a lawn, or anyone we'd call again.",
         provider: "usr_helen",
         rate: 9500,
-        profile: { licensed: true, licenseNumber: "CFC1429381", emergency: true },
+        profile: { licensed: true, licenseNumber: "CFC1429384", emergency: true },
         note: "Helen fixed Maya's kitchen leak last spring.",
       },
       {
@@ -1157,6 +1158,7 @@ export function seed() {
   ensureShowcase();
   ensureOvernightVouches();
   ensureScale();
+  ensureCredentials();
 }
 
 function ensureOvernightVouches() {

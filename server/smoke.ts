@@ -12,6 +12,8 @@ import { demoAccounts, demoPassword } from "../shared/demo.ts";
 import { inviteQrSvg, inviteSmsHref } from "../shared/qr.ts";
 import { freshnessLabel, rateScore, ratingLegend, ratingTier } from "../shared/score.ts";
 import { topProEligible } from "../shared/top-pro.ts";
+import { coiState, insuredThroughLabel } from "../shared/credentials.ts";
+import { assertCircleClusterUi } from "./cluster-ui.ts";
 
 const require = createRequire(import.meta.url);
 const jsQR = require("jsqr") as (
@@ -253,6 +255,138 @@ async function assertProDemo() {
   );
 }
 
+async function raw(pathname: string, opts: { token?: string; headers?: Record<string, string> } = {}) {
+  const res = await fetch(`${base}${pathname}`, {
+    headers: {
+      ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      ...(opts.headers ?? {}),
+    },
+  });
+  const buf = Buffer.from(await res.arrayBuffer());
+  return { status: res.status, type: res.headers.get("content-type") || "", bytes: buf };
+}
+
+async function assertCredentials(tokens: { chris: string; admin: string; helenLogin: string; sarahLogin: string }) {
+  const { chris, admin, helenLogin, sarahLogin } = tokens;
+  assert(insuredThroughLabel("2027-03-15") === "Insured through March 2027", "insured through formats month and year");
+  assert(coiState("2020-01-01") === "expired", "past coi is expired");
+
+  const helen = await call("/api/sitters/usr_helen", { token: chris });
+  assert(helen.data.sitter.licenseVerified === true, "helen license is verified");
+  const helenService = (helen.data.services as { profile?: { licenseNumber?: string } }[] | undefined)?.find((service) => service.profile?.licenseNumber);
+  assert(!helenService || helenService.profile?.licenseNumber === helen.data.sitter.licenseNumber, `helen license numbers match ${helenService?.profile?.licenseNumber} ${helen.data.sitter.licenseNumber}`);
+  assert(String(helen.data.sitter.insuredThrough || "").startsWith("Insured through "), `helen insured through ${helen.data.sitter.insuredThrough}`);
+  assert(!helen.data.sitter.hasCoiDocument && !helen.data.sitter.hasLicenseDocument, "members do not see private document flags");
+  const helenCard = await call("/api/search?scope=in&category=plumbing&q=Hayes", { token: chris });
+  const helenHit = (helenCard.data.sitters as { id: string; licenseVerified?: boolean; insuredThrough?: string | null }[]).find((row) => row.id === "usr_helen");
+  assert(helenHit?.licenseVerified === true && String(helenHit.insuredThrough || "").startsWith("Insured through "), "search card shows license and insurance badges");
+
+  const verified = await call("/api/me/license/verify", {
+    token: helenLogin,
+    body: { licenseNumber: "CFC1429384", licenseType: "CFC" },
+  });
+  assert(verified.status === 200 && verified.data.lookup.verified === true && verified.data.user.licenseVerified === true, `dbpr verify ${verified.status} ${verified.data.error ?? ""}`);
+  const unknown = await call("/api/me/license/verify", {
+    token: helenLogin,
+    body: { licenseNumber: "CFC9990001", licenseType: "CFC" },
+  });
+  assert(unknown.status === 200 && unknown.data.lookup.verified === false, "unknown license stays unverified");
+  const restore = await call("/api/me/license/verify", {
+    token: helenLogin,
+    body: { licenseNumber: "CFC1429384", licenseType: "CFC" },
+  });
+  assert(restore.data.user.licenseVerified === true, "seeded license verifies again");
+
+  const pdf = `data:application/pdf;base64,${Buffer.from("%PDF-1.1\n1 0 obj<<>>endobj\ntrailer<>\n%%EOF\n").toString("base64")}`;
+  const licenseDoc = await call("/api/me/license/document", { token: helenLogin, body: { dataUrl: pdf } });
+  assert(licenseDoc.status === 200 && licenseDoc.data.user.hasLicenseDocument === true, "pro can store a license certificate");
+  const coiSave = await call("/api/me/coi", {
+    token: helenLogin,
+    body: { carrier: "State Farm", coverageType: "General Liability", expiresOn: helen.data.sitter.coiExpiresOn || "2027-06-01", dataUrl: pdf },
+  });
+  assert(coiSave.status === 200 && String(coiSave.data.user.insuredThrough || "").startsWith("Insured through "), `coi save ${coiSave.status} ${coiSave.data.error ?? ""}`);
+
+  const ownerLicense = await raw("/api/me/license/document", { token: helenLogin });
+  assert(ownerLicense.status === 200 && ownerLicense.bytes.length > 10, "owner can fetch the license file");
+  const ownerCoi = await raw("/api/me/coi/document", { token: helenLogin });
+  assert(ownerCoi.status === 200 && ownerCoi.bytes.toString("utf8").includes("%PDF"), "owner can fetch the coi file");
+  const memberCoi = await raw("/api/pros/usr_helen/coi/document", { token: chris });
+  assert(memberCoi.status === 403, `member cannot fetch coi ${memberCoi.status}`);
+  const memberLicense = await raw("/api/pros/usr_helen/license/document", { token: chris });
+  assert(memberLicense.status === 403, "member cannot fetch license file");
+  const otherPro = await login("owen@pros.example");
+  const helenAsOwen = await raw("/api/admin/pros/usr_helen/coi/document", { token: otherPro });
+  assert(helenAsOwen.status === 403, "another pro cannot fetch helen coi");
+  const adminCoi = await raw("/api/admin/pros/usr_helen/coi/document", { token: admin });
+  assert(adminCoi.status === 200, `admin can fetch coi ${adminCoi.status}`);
+  const publicGuess = await raw("/api/uploads/does-not-exist.pdf");
+  assert(publicGuess.status === 404, "private docs are not on the public upload path");
+
+  const owenHome = await call("/api/home", { token: otherPro });
+  assert(owenHome.data.coiReminder?.due === true, "owen coi is inside the 30-day reminder window");
+  const reminderJob = await call("/api/admin/coi-reminders", { method: "POST", token: admin, body: {} });
+  assert(reminderJob.status === 200 && reminderJob.data.notified >= 1, `reminder job ${reminderJob.status} ${JSON.stringify(reminderJob.data)}`);
+  const owenNotes = await call("/api/notifications", { token: otherPro });
+  assert(
+    (owenNotes.data.items as { message: string }[]).some((item) => /insurance|coi|expires/i.test(item.message)),
+    "renewal reminder lands in the pro notification list",
+  );
+
+  const andre = await call("/api/sitters/usr_andre", { token: chris });
+  assert(andre.data.sitter.insured === false && !andre.data.sitter.insuredThrough, "expired coi hides the insured badge");
+
+  const sarahMe = await call("/api/me", { token: sarahLogin });
+  assert(sarahMe.data.user.careOnly === true, "sarah is care only");
+  assert(!sarahMe.data.user.licenseVerified && !sarahMe.data.user.insuredThrough && !sarahMe.data.user.inspectbidOptIn, "babysitter profile hides license coi and inspectbid");
+  const sarahVerify = await call("/api/me/license/verify", { token: sarahLogin, body: { licenseNumber: "CFC1429384", licenseType: "CFC" } });
+  assert(sarahVerify.status === 403, "babysitter cannot verify a trade license");
+  const sarahCoi = await call("/api/me/coi", { token: sarahLogin, body: { carrier: "State Farm", coverageType: "General Liability", expiresOn: "2027-01-01", dataUrl: pdf } });
+  assert(sarahCoi.status === 403, "babysitter cannot upload a coi");
+  const sarahOpt = await call("/api/me/inspectbid", { method: "PATCH", token: sarahLogin, body: { optIn: true } });
+  assert(sarahOpt.status === 403, "babysitter cannot opt into InspectBid");
+  const sarahQuotes = await call("/api/me/repair-quotes", { token: sarahLogin });
+  assert(sarahQuotes.status === 403, "babysitter has no repair quotes");
+  const sarahPatch = await call("/api/me", { method: "PATCH", token: sarahLogin, body: { licenseNumber: "CFC1", inspectbidOptIn: true, insured: true } });
+  assert(sarahPatch.status === 403, "babysitter profile rejects license insurance and inspectbid fields");
+
+  const noKey = await call("/api/inspectbid/pros?category=plumbing");
+  assert(noKey.status === 401, "inspectbid query needs a key");
+  const opted = await call("/api/inspectbid/pros?category=plumbing", { headers: { "X-InspectBid-Key": "inspectbid-staging" } });
+  assert(opted.status === 200 && opted.data.pros.some((pro: { id: string }) => pro.id === "usr_helen"), "helen is opted into inspectbid");
+  assert(!opted.data.pros.some((pro: { id: string }) => pro.id === "usr_sarah"), "babysitters never appear in inspectbid matches");
+  const ranked = opted.data.pros as { licenseVerified?: boolean; licensedAndInsured?: boolean }[];
+  if (ranked.length >= 2) {
+    const first = ranked[0];
+    const laterUnverified = ranked.find((pro) => !pro.licenseVerified);
+    if (laterUnverified) assert(first.licenseVerified === true, "verified pros rank ahead of unverified opted-in pros");
+  }
+
+  const helenQuotes = await call("/api/me/repair-quotes", { token: helenLogin });
+  assert(helenQuotes.status === 200 && helenQuotes.data.items.some((item: { defectSummary: string; vouchedByCircle?: boolean; licensedAndInsured?: boolean }) => item.defectSummary.includes("water heater")), "helen sees the seeded repair quote");
+  const helenQuote = helenQuotes.data.items.find((item: { id: string; status: string }) => item.status === "pending") ?? helenQuotes.data.items[0];
+  assert(helenQuote?.vouchedByCircle === true && helenQuote?.licensedAndInsured === true, `repair quote shows circle and license badges ${JSON.stringify(helenQuote)}`);
+  const submitted = await call(`/api/me/repair-quotes/${helenQuote.id}`, {
+    token: helenLogin,
+    body: { amountCents: 28500, message: "I can replace the T&P valve and check the shutoff." },
+  });
+  assert(submitted.status === 200 && submitted.data.quote.status === "quoted", `dashboard quote ${submitted.status} ${submitted.data.error ?? ""}`);
+
+  const magic = await call("/api/inspectbid/respond/rita-inspectbid-demo");
+  assert(magic.status === 200 && String(magic.data.quote.defectSummary).includes("shingles"), "magic link opens the roof request");
+  const magicSend = await call("/api/inspectbid/respond/rita-inspectbid-demo", {
+    body: { amountCents: 64000, message: "I can replace the missing shingles and reseal the vent flashing." },
+  });
+  assert(magicSend.status === 200 && magicSend.data.quote.status === "quoted", "magic link accepts a quote");
+
+  const created = await call("/api/inspectbid/quote-requests", {
+    headers: { "X-InspectBid-Key": "inspectbid-staging" },
+    body: { category: "plumbing", defectSummary: "Kitchen drain backs up after the inspection.", city: "Ocala", zip: "34471", inspectbidRequestId: "IB-2001" },
+  });
+  assert(created.status === 201 && created.data.request.recipients.some((row: { providerId: string }) => row.providerId === "usr_helen"), "inspectbid can submit a repair request");
+  const fetched = await call(`/api/inspectbid/quote-requests/${created.data.request.id}`, { headers: { "X-InspectBid-Key": "inspectbid-staging" } });
+  assert(fetched.status === 200 && fetched.data.request.defectSummary.includes("Kitchen drain"), "inspectbid can read the request");
+}
+
 async function main() {
   assertInviteQr();
   const child: ChildProcess = spawn(process.execPath, ["node_modules/tsx/dist/cli.mjs", "server/index.ts"], {
@@ -267,6 +401,8 @@ async function main() {
       GOOGLE_CLIENT_SECRET: "",
       PLATFORM_FEE_PERCENT: "10",
       PUBLIC_URL: base,
+      DBPR_LIVE_LOOKUP: "false",
+      INSPECTBID_API_KEY: "inspectbid-staging",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -313,6 +449,7 @@ async function main() {
     const chrisColors = home.data.clubs.map((club: { color: string }) => club.color);
     assert(new Set(chrisColors).size === chrisColors.length, "chris circle colors stay distinct");
     assert(eastCircle.pros.some((pro: { id: string; service: string }) => pro.id === "usr_sarah" && pro.service), "east preview lists sarah");
+    assert(eastCircle.members.some((member: { id: string; name: string }) => member.id === "usr_chris"), "east preview lists chris as a member");
     assert(eastCircle.pros.some((pro: { id: string; companyName: string }) => pro.id === "usr_rita" && pro.companyName === "Navarro Roofing"), "east preview lists the roofing company");
     const recolor = await call("/api/clubs/club_east", { method: "PATCH", token: chris, body: { color: "rose" } });
     assert(recolor.status === 200 && recolor.data.color === "rose", `color saved ${recolor.data.error ?? ""}`);
@@ -2036,6 +2173,8 @@ async function main() {
     assert(scaledSearch.data.sitters.length + scaledOut.data.sitters.length >= 45, "seed has about 50 pros");
     const helenTrade = await call("/api/me", { token: helenLogin });
     assert(helenTrade.data.user.careOnly !== true && helenTrade.data.user.companyName === "Hayes Plumbing", "a plumber keeps the company");
+    await assertCredentials({ chris, admin, helenLogin, sarahLogin });
+    await assertCircleClusterUi(base);
     await assertProDemo();
     console.log("smoke ok");
   } catch (error) {

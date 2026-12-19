@@ -29,6 +29,8 @@ import { backgroundCheckMode } from "./checks.ts";
 import { mailerMode, sendMail } from "./mail.ts";
 import { platform } from "./platform.ts";
 import { saveDataUrl } from "./uploads.ts";
+import { mountCredentialRoutes } from "./credentials-routes.ts";
+import { coiReminderFor } from "./credentials.ts";
 import {
   authorizeBooking,
   cancellationEffect,
@@ -120,8 +122,8 @@ ensureCircleGroups();
 
 const app = express();
 app.use(trackRequestOrigin);
-app.use(cors({ origin: true, allowedHeaders: ["Content-Type", "Authorization"] }));
-app.use(express.json({ limit: "2mb" }));
+app.use(cors({ origin: true, allowedHeaders: ["Content-Type", "Authorization", "X-InspectBid-Key"] }));
+app.use(express.json({ limit: "4mb" }));
 app.use(express.urlencoded({ extended: false }));
 
 type Authed = Request & { user: UserRow; token: string };
@@ -672,11 +674,24 @@ app.patch("/api/me", requireAuth, h(async (req, res) => {
     else if ("discoverableOutsideCircles" in body) {
       set("discoverable_outside_circles", body.discoverableOutsideCircles === true || body.discoverableOutsideCircles === 1 ? 1 : 0);
     }
-    if (proIsMinor(user) && ("licenseNumber" in body || "licenseState" in body || "insured" in body || "insuranceCarrier" in body || "priceRangeLabel" in body || "freeEstimates" in body || "typicalReplyLabel" in body)) {
+    if (proIsMinor(user) && ("licenseNumber" in body || "licenseState" in body || "insured" in body || "insuranceCarrier" in body || "priceRangeLabel" in body || "freeEstimates" in body || "typicalReplyLabel" in body || "inspectbidOptIn" in body || "licenseType" in body)) {
       throw new HttpError(403, "License and pricing details are for pros who are 18 or older.");
     }
+    if (careOnly && ("licenseNumber" in body || "licenseState" in body || "licenseType" in body || "insured" in body || "insuranceCarrier" in body || "inspectbidOptIn" in body || "coiExpiresOn" in body || "coiCoverageType" in body)) {
+      throw new HttpError(403, "Babysitters do not use license, insurance, or InspectBid tools.");
+    }
     if (!proIsMinor(user)) {
-      if (!careOnly && "licenseNumber" in body) set("license_number", optionalText(body.licenseNumber, 40) || null);
+      if (!careOnly && "licenseNumber" in body) {
+        const next = optionalText(body.licenseNumber, 40) || null;
+        set("license_number", next);
+        if ((user.license_number || "") !== (next || "")) {
+          set("license_verified", 0);
+          set("license_verified_at", null);
+          set("license_status", null);
+        }
+      }
+      if (!careOnly && "licenseType" in body) set("license_type", optionalText(body.licenseType, 8).toUpperCase() || null);
+      if (!careOnly && "inspectbidOptIn" in body) set("inspectbid_opt_in", flag(body.inspectbidOptIn));
       if (!careOnly && "licenseState" in body) {
         const state = optionalText(body.licenseState, 2).toUpperCase();
         if (state && !/^[A-Z]{2}$/.test(state)) throw new HttpError(400, "Use a two-letter state, like FL.");
@@ -1028,6 +1043,7 @@ app.get("/api/home", requireAuth, (req, res) => {
     feed: user.role === "parent" ? circleFeed(user.id) : [],
     reach: user.role === "sitter" ? providerNetwork(user.id) : null,
     morning: user.role === "sitter" ? morningSummary(user.id) : null,
+    coiReminder: user.role === "sitter" ? coiReminderFor(user) : null,
   });
 });
 
@@ -1390,12 +1406,16 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     typical_reply_label: string | null;
     company_name: string | null;
     business_name: string | null;
+    license_verified: number;
+    license_type: string | null;
+    coi_expires_on: string | null;
   }>(
     `SELECT u.id, u.name, u.photo_url, u.hourly_rate_cents, u.pricing_mode, u.price_min_cents, u.price_max_cents,
             u.estimate_note, u.service_area_json, u.account_status, u.role,
             u.company_name, u.business_name,
             u.date_of_birth, u.guardian_consent_status, u.facebook_url, u.instagram_url, u.license_number,
             u.insured, u.price_range_label, u.free_estimates, u.typical_reply_label,
+            u.license_verified, u.license_type, u.coi_expires_on,
             cp.note, cp.added_by, cp.shared_from_club_id, src.name AS shared_from_name
      FROM club_providers cp
      JOIN users u ON u.id = cp.provider_id
@@ -1470,6 +1490,8 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     ...trust,
     licensed: careOnly ? false : trust.licensed,
     insured: careOnly ? false : trust.insured,
+    licenseVerified: careOnly ? false : trust.licenseVerified,
+    insuredThrough: careOnly ? null : trust.insuredThrough,
     freeEstimates: careOnly ? false : trust.freeEstimates,
     priceRangeLabel: careOnly ? null : trust.priceRangeLabel,
     careOnly,
@@ -3923,6 +3945,8 @@ app.post("/api/bookings/:id/wrap", requireAuth, h((req, res) => {
   );
   res.json({ ok: true, completed, promptVouch: completed });
 }));
+
+mountCredentialRoutes(app, requireAuth);
 
 app.use("/api", platform);
 

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { circleColorKey, circleTone } from "../shared/circle-color";
 import { circleAreaLabel } from "../shared/circle-area";
 import { AreaBadge, TopProBadge } from "./ui";
+import { RoleBadge } from "./role-badge";
 
 export type ClusterPro = {
   id: string;
@@ -21,6 +22,8 @@ export type ClusterCircle = {
   area?: string | null;
   city?: string | null;
   pros?: ClusterPro[];
+  members?: { id: string; name: string }[];
+  membersPrivate?: boolean;
   unreadCount?: number;
   customersServedCount?: number;
 };
@@ -307,45 +310,30 @@ function sharedLine(overlap: ClusterOverlap) {
   return `${count} shared`;
 }
 
-function useFineHover() {
-  const [fine, setFine] = useState(() =>
-    typeof window !== "undefined" && window.matchMedia("(hover: hover) and (pointer: fine)").matches,
-  );
-  useEffect(() => {
-    const query = window.matchMedia("(hover: hover) and (pointer: fine)");
-    const update = () => setFine(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return fine;
-}
-
-function useNarrowScreen() {
-  const [narrow, setNarrow] = useState(() =>
-    typeof window !== "undefined" && window.matchMedia("(max-width: 959px)").matches,
-  );
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 959px)");
-    const update = () => setNarrow(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return narrow;
-}
-
 function ProLine({ pro }: { pro: ClusterPro }) {
   return (
     <Link className="preview-pro" to={`/sitters/${pro.id}`} data-testid="preview-pro">
       <span className="overlap-face" aria-hidden="true">{initials(pro.name)}</span>
       <span className="preview-copy">
         <strong>{pro.name}</strong>
+        <RoleBadge role="sitter" />
         {pro.topPro && <TopProBadge />}
         {pro.companyName && <span className="preview-company">{pro.companyName}</span>}
         {pro.service && <span className="preview-service">{pro.service}</span>}
       </span>
     </Link>
+  );
+}
+
+function MemberLine({ member }: { member: { id: string; name: string } }) {
+  return (
+    <p className="preview-pro" data-testid="preview-member">
+      <span className="overlap-face" aria-hidden="true">{initials(member.name)}</span>
+      <span className="preview-copy">
+        <strong>{member.name}</strong>
+        <RoleBadge role="parent" />
+      </span>
+    </p>
   );
 }
 
@@ -369,8 +357,6 @@ export function CircleCluster({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
-  const fineHover = useFineHover();
-  const narrowScreen = useNarrowScreen();
   useEffect(() => {
     const node = frame.current;
     if (!node) return;
@@ -384,7 +370,7 @@ export function CircleCluster({
     if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
   }, []);
 
-  const tapMode = !directOpen && (!fineHover || narrowScreen);
+  const tapMode = !directOpen;
   const columns = Math.min(8, circles.length) <= 6 || width < 760 ? 2 : 3;
   const shown = arrange(circles.slice(0, 8), overlaps, columns);
   const scales = shown.map((circle) => circleSizeScale(circle));
@@ -438,14 +424,6 @@ export function CircleCluster({
   useEffect(() => {
     if (pinnedId || openKey) panelRef.current?.scrollIntoView({ block: "end" });
   }, [pinnedId, openKey, preview?.id]);
-
-  function visualEnds(overlap: ClusterOverlap) {
-    const first = byId.get(overlap.clubs[0]);
-    const second = byId.get(overlap.clubs[1]);
-    if (!first?.box || !second?.box) return null;
-    const firstLeft = first.box.cx < second.box.cx || (first.box.cx === second.box.cx && first.box.cy <= second.box.cy);
-    return firstLeft ? { left: first, right: second } : { left: second, right: first };
-  }
 
   return (
     <section className="cluster-card" data-testid="circle-cluster">
@@ -578,8 +556,14 @@ export function CircleCluster({
               </div>
               <AreaBadge area={circleAreaLabel(preview.area, preview.city)} />
               <div className="circle-preview-list">
+                <h3 className="preview-heading" data-testid="preview-pros-heading">Pros</h3>
                 {(preview.pros ?? []).map((pro) => <ProLine key={pro.id} pro={pro} />)}
                 {(preview.pros ?? []).length === 0 && <p className="muted">No pros in this circle yet.</p>}
+                <h3 className="preview-heading" data-testid="preview-members-heading">Members</h3>
+                {(preview.members ?? []).map((member) => <MemberLine key={member.id} member={member} />)}
+                {(preview.members ?? []).length === 0 && (
+                  <p className="muted">{preview.memberCount == null ? "Private member list" : "No members listed for this circle."}</p>
+                )}
               </div>
             </div>
           )}
@@ -588,13 +572,11 @@ export function CircleCluster({
               <h3>
                 {byId.get(open.clubs[0])?.circle.name} and {byId.get(open.clubs[1])?.circle.name}
               </h3>
-              <h3>Shared pros</h3>
+              <h3 className="preview-heading">Pros</h3>
               {open.pros.map((pro) => <ProLine key={pro.id} pro={pro} />)}
               {open.pros.length === 0 && <p className="muted">No shared pros in this overlap.</p>}
-              <h3>Shared members</h3>
-              {(open.members ?? []).map((member) => (
-                <p key={member.id} className="preview-pro" data-testid="overlap-member">{member.name}</p>
-              ))}
+              <h3 className="preview-heading">Members</h3>
+              {(open.members ?? []).map((member) => <MemberLine key={member.id} member={member} />)}
               {(open.members ?? []).length === 0 && <p className="muted">No shared members listed for this overlap.</p>}
             </div>
           )}
@@ -604,43 +586,6 @@ export function CircleCluster({
         <p className="small muted" style={{ padding: "0 8px 8px" }}>
           {circles.length - shown.length} more {circles.length - shown.length === 1 ? "circle is" : "circles are"} in the list below.
         </p>
-      )}
-      {visibleOverlaps.length > 0 && (
-        <div className="overlap-bridge">
-          {visibleOverlaps.map((overlap) => {
-            const key = overlap.clubs.join("|");
-            const ends = visualEnds(overlap);
-            if (!ends) return null;
-            const leftTone = circleTone(ends.left.circle.id, ends.left.circle.color);
-            const rightTone = circleTone(ends.right.circle.id, ends.right.circle.color);
-            const leftKey = circleColorKey(ends.left.circle.id, ends.left.circle.color);
-            const rightKey = circleColorKey(ends.right.circle.id, ends.right.circle.color);
-            return (
-              <button
-                key={key}
-                type="button"
-                className={openKey === key ? "overlap-pill on" : "overlap-pill"}
-                data-testid="overlap-pill"
-                data-left={leftKey}
-                data-right={rightKey}
-                style={{ ["--pill-left" as string]: leftTone.stroke, ["--pill-right" as string]: rightTone.stroke } as CSSProperties}
-                aria-label={sharedLine(overlap)}
-                onClick={() => toggleOverlap(key)}
-              >
-                <span className="overlap-count">{sharedCount(overlap)} shared</span>
-                <span className="overlap-text">
-                  Shared across these circles
-                  <span className="overlap-names">
-                    <span className="tone-dot" style={{ background: leftTone.stroke }} data-testid="pill-dot-left" />
-                    <span>{ends.left.circle.name}</span>
-                    <span className="tone-dot" style={{ background: rightTone.stroke }} data-testid="pill-dot-right" />
-                    <span>{ends.right.circle.name}</span>
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
       )}
     </section>
   );

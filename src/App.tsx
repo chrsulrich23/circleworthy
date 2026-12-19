@@ -21,6 +21,8 @@ import { RoleBadge } from "./role-badge";
 import { NotificationsPage } from "./pages/notifications";
 import { HistoryPage } from "./pages/history";
 import { PostPage } from "./pages/post";
+import { RepairQuotesPage } from "./repair-quotes";
+import { InspectBidRespondPage } from "./pages/inspectbid";
 
 function ScrollTop() {
   const { pathname } = useLocation();
@@ -149,6 +151,7 @@ export function App() {
         <Route path="/reset" element={<ResetPage />} />
         <Route path="/legal/:slug" element={<LegalPage />} />
         <Route path="/share/:token" element={<SharePage />} />
+        <Route path="/inspectbid/respond/:token" element={<InspectBidRespondPage />} />
         <Route element={<Protected />}>
           <Route path="/home" element={<Home />} />
           <Route path="/book" element={<BookPage />} />
@@ -173,6 +176,7 @@ export function App() {
           <Route path="/earnings" element={<EarningsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/history" element={<HistoryPage />} />
+          <Route path="/repair-quotes" element={<RepairQuotesPage />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

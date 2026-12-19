@@ -1,0 +1,130 @@
+import { demoModeEnabled } from "./demo-mode.ts";
+import { LICENSE_TYPES, normalizeLicenseNumber, normalizeLicenseType } from "../shared/credentials.ts";
+
+export type DbprLookup = {
+  licenseNumber: string;
+  licenseType: string;
+  status: "active" | "inactive" | "not_found";
+  holderName: string | null;
+  source: "live" | "demo";
+  verified: boolean;
+};
+
+type DemoRecord = {
+  licenseNumber: string;
+  licenseType: string;
+  holderName: string;
+  status: "active" | "inactive";
+};
+
+/** Deterministic Florida contractor records used when live DBPR lookup is off or unreachable. */
+export const DEMO_DBPR: DemoRecord[] = [
+  { licenseNumber: "CFC1429384", licenseType: "CFC", holderName: "Helen Cho", status: "active" },
+  { licenseNumber: "HI481", licenseType: "HI", holderName: "Dale Brennan", status: "active" },
+  { licenseNumber: "CCC1330891", licenseType: "CCC", holderName: "Rita Navarro", status: "active" },
+  { licenseNumber: "SCC131150442", licenseType: "SCC", holderName: "Wes Calder", status: "active" },
+  { licenseNumber: "CPC1456721", licenseType: "CPC", holderName: "Lila Nguyen", status: "active" },
+  { licenseNumber: "CRC1815520", licenseType: "CRC", holderName: "Owen Blake", status: "active" },
+  { licenseNumber: "QB51220", licenseType: "QB", holderName: "Diego Ramos", status: "active" },
+  { licenseNumber: "CFC0000000", licenseType: "CFC", holderName: "Inactive Demo", status: "inactive" },
+];
+
+const demoByNumber = new Map(DEMO_DBPR.map((row) => [row.licenseNumber, row]));
+
+export function registerDemoLicense(record: DemoRecord) {
+  demoByNumber.set(normalizeLicenseNumber(record.licenseNumber), {
+    ...record,
+    licenseNumber: normalizeLicenseNumber(record.licenseNumber),
+    licenseType: normalizeLicenseType(record.licenseType) || record.licenseType,
+  });
+}
+
+export function demoLicenseFor(licenseNumber: string) {
+  return demoByNumber.get(normalizeLicenseNumber(licenseNumber)) ?? null;
+}
+
+function liveLookupEnabled() {
+  const flag = process.env.DBPR_LIVE_LOOKUP?.trim();
+  if (flag === "false") return false;
+  if (flag === "true") return true;
+  return !demoModeEnabled();
+}
+
+function parseLiveHtml(html: string, licenseNumber: string): DbprLookup | null {
+  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  if (!text.toUpperCase().includes(licenseNumber)) return null;
+  const inactive = /null and void|inactive|revoked|suspended|delinquent/i.test(text);
+  const active = /current,\s*active|license status[:\s]+active|\bactive\b/i.test(text) && !inactive;
+  const nameMatch = text.match(/Name\s+([A-Z][A-Za-z0-9 .,'-]{2,80})/);
+  return {
+    licenseNumber,
+    licenseType: "",
+    status: active ? "active" : inactive ? "inactive" : "not_found",
+    holderName: nameMatch?.[1]?.trim() ?? null,
+    source: "live",
+    verified: active,
+  };
+}
+
+async function liveLookup(licenseNumber: string, licenseType: string): Promise<DbprLookup | null> {
+  if (!liveLookupEnabled()) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const url = `https://www.myfloridalicense.com/LicenseDetail.asp?SID=&id=${encodeURIComponent(licenseNumber)}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: "text/html", "User-Agent": "CircleWorthy-staging-license-check" },
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const parsed = parseLiveHtml(html, licenseNumber);
+    if (!parsed) return null;
+    return { ...parsed, licenseType: licenseType || parsed.licenseType };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function demoLookup(licenseNumber: string, licenseType: string): DbprLookup {
+  const record = demoLicenseFor(licenseNumber);
+  if (!record) {
+    return {
+      licenseNumber,
+      licenseType,
+      status: "not_found",
+      holderName: null,
+      source: "demo",
+      verified: false,
+    };
+  }
+  const typeOk = !licenseType || record.licenseType === licenseType;
+  const active = record.status === "active" && typeOk;
+  return {
+    licenseNumber: record.licenseNumber,
+    licenseType: record.licenseType,
+    status: active ? "active" : record.status === "inactive" ? "inactive" : "not_found",
+    holderName: record.holderName,
+    source: "demo",
+    verified: active,
+  };
+}
+
+export async function lookupFloridaLicense(licenseNumberRaw: unknown, licenseTypeRaw: unknown): Promise<DbprLookup> {
+  const licenseNumber = normalizeLicenseNumber(licenseNumberRaw);
+  const licenseType = normalizeLicenseType(licenseTypeRaw);
+  if (!licenseNumber || licenseNumber.length < 3 || licenseNumber.length > 20) {
+    throw new Error("Enter a Florida DBPR license number.");
+  }
+  if (licenseTypeRaw && !licenseType) {
+    throw new Error("Pick a Florida license type.");
+  }
+  if (!LICENSE_TYPES.length) {
+    throw new Error("License types are unavailable.");
+  }
+  const live = await liveLookup(licenseNumber, licenseType);
+  if (live && live.status !== "not_found") return live;
+  return demoLookup(licenseNumber, licenseType);
+}

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { CredentialEditor } from "../credentials";
 import { ErrorNote, messageOf, useTitle } from "../ui";
 
 type Place = { kind: "city" | "county"; name: string };
@@ -192,6 +193,7 @@ export function ServiceAreaPage() {
         <p className="muted">Counties, cities, ZIP codes, or a radius from your business ZIP. You can change this later.</p>
       </header>
       <ServiceAreaForm onboarding />
+      {user && !user.careOnly && <CredentialEditor onboarding />}
     </div>
   );
 }
