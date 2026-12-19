@@ -56,6 +56,7 @@ export type User = {
   address?: string | null;
   zip?: string | null;
   household?: string | null;
+  shortNameOnly?: boolean;
   email?: string;
   stripeAccountId?: string | null;
   authProvider?: string;

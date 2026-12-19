@@ -25,6 +25,7 @@ import {
   servicesOf,
   userByEmail,
   userById,
+  circleFacingName,
 } from "./lib.ts";
 import { mailerMode, sendMail } from "./mail.ts";
 import {
@@ -700,7 +701,7 @@ platform.post("/vouches", h((req, res) => {
      ON CONFLICT(voucher_id, provider_id, club_id) DO UPDATE SET body = excluded.body, price_sentiment = excluded.price_sentiment`,
     [uid("vouch"), clubId, user.id, providerId, text, now(), sentiment || null],
   );
-  notify(providerId, `${user.name} vouched for you.`, `/sitters/${providerId}`);
+  notify(providerId, `${circleFacingName(user)} vouched for you.`, `/sitters/${providerId}`);
   res.status(201).json({ ok: true });
 }));
 

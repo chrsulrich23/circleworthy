@@ -33,6 +33,33 @@ export async function assertProfilePrivacyUi(page: Page, uiBase: string, apiBase
   await page.waitForSelector("[data-testid='kids-toggle']");
   const chrisKidsOpen = await page.$("[data-testid='add-child-form']");
   assert(chrisKidsOpen, "a member with saved kids sees the kids form");
+  await page.waitForSelector("[data-testid='short-name-toggle']");
+  const shortOff = await page.$eval("[data-testid='short-name-toggle-input']", (node) => !(node as { checked: boolean }).checked);
+  assert(shortOff, "short name toggle defaults off");
+  const shortPreview = await page.$eval("[data-testid='short-name-preview']", (node) => node.textContent || "");
+  assert(shortPreview.includes("Chris U."), `short name preview uses the member's formatted name, saw ${shortPreview}`);
+  await page.click("[data-testid='short-name-toggle-input']");
+  await page.waitForSelector("[data-testid='short-name-saved']");
+  const shortOn = await page.$eval("[data-testid='short-name-toggle-input']", (node) => (node as { checked: boolean }).checked);
+  assert(shortOn, "short name toggle turns on");
+  await signIn(page, uiBase, "maya@ocala.example", "reliakin");
+  await page.goto(`${uiBase}/clubs/club_east`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='circle-members']");
+  const roster = await page.$eval("[data-testid='circle-members']", (node) => node.textContent || "");
+  assert(roster.includes("Chris U."), `another member sees the short name on the circle roster, saw ${roster}`);
+  assert(!roster.includes("Chris Ulrich"), "another member does not see the full name on the circle roster");
+  const restored = await fetch(`${apiBase}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "chris@ocala.example", password: "reliakin" }),
+  });
+  const chrisSession = await restored.json() as { token?: string };
+  assert(chrisSession.token, "chris can sign back in to restore the short-name toggle");
+  await fetch(`${apiBase}/api/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${chrisSession.token}` },
+    body: JSON.stringify({ shortNameOnly: false }),
+  });
 
   await page.goto(`${uiBase}/sitters/usr_sarah`, { waitUntil: "networkidle0" });
   await page.waitForSelector("[data-testid='sitter-profile'] [data-testid='member-since']");
