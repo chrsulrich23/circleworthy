@@ -39,7 +39,7 @@ const drafts = [
       "This draft is for attorney review. It is not a finished privacy policy.",
       "We store the account details you give us: name, email, phone, address, photos, kids' care notes, messages, and booking history. Care notes such as allergies are shown only to the parent, the assigned provider, and an admin.",
       "Circle feeds stay inside the circle. You can belong to as many circles as you have in real life. You see the names only of circles you belong to. Search can show a provider's public card outside your circles. Phone numbers on a provider card are shown to members who share a circle with that provider. A teen pro's date of birth and parent or guardian contact are stored so we can check age and send booking copies.",
-      "Photos stay on this server's disk in development. A launch can move them to private S3-compatible storage. We do not sell personal information.",
+      "Photos stay on this server's disk in development. A launch can move them to private S3-compatible storage. CircleWorthy never sells or shares your personal information with third parties.",
       "Sign-in can use a password, a magic link, Google, or Apple when those providers are configured. Sessions last 30 days. Deleting an account retires the email and removes the password.",
     ],
   },
