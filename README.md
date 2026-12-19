@@ -40,7 +40,7 @@ Demo password for every seeded account: `reliakin`
 | Rosa Delgado | rosa@pros.example | Mechanic |
 | Platform Admin | admin@circleworthy.com | Users, providers, fees, disputes, reports |
 
-The welcome screen signs in Chris, Sarah, or the admin in one tap.
+The welcome screen signs in Chris, Helen, or the admin in one tap.
 
 `npm run reset` deletes the SQLite file. The next start seeds Ocala again.
 

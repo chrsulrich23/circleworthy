@@ -4,7 +4,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { AGE_RULE, ageInYears } from "../../shared/age";
 import { brand } from "../../shared/brand";
 import { byName, catalog, categoryBySlug } from "../../shared/catalog";
-import { demoAccounts, demoPassword } from "../../shared/demo";
+import { demoAccounts, demoPassword, proDemoAccounts } from "../../shared/demo";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import type { Role } from "../types";
@@ -288,7 +288,7 @@ function AgeFields({
 
 export function Signup() {
   useTitle("Create account");
-  const { user, booting, applyToken } = useAuth();
+  const { user, booting, applyToken, signIn, config } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const intent = params.get("intent");
@@ -345,9 +345,23 @@ export function Signup() {
     }
   }
 
+  const showProDemo = config?.demoMode === true && role === "sitter";
+
+  async function enterProDemo(email: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(email, demoPassword);
+      navigate("/home");
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="auth-wrap">
-      <form className="auth-card stack" onSubmit={submit}>
+      <form className="auth-card stack" data-testid="signup" onSubmit={submit}>
         <BrandLockup size={36} />
         <Link className="back" to="/">Back</Link>
         <h1>{intent === "pro" ? "Set up your business" : intent === "client" ? "Start or join a circle" : `Join ${brand.name}`}</h1>
@@ -399,6 +413,30 @@ export function Signup() {
         <ErrorNote error={error} />
         <button className="btn btn-primary btn-block" disabled={busy || (dob !== "" && ageInYears(dob) !== null && ((ageInYears(dob) ?? 0) < 14 || (role !== "sitter" && (ageInYears(dob) ?? 0) < 18)))}>Create account</button>
       </form>
+      {showProDemo && (
+        <details className="fold" open style={{ marginTop: 16, width: "min(460px, 100%)" }} data-testid="pro-demo-accounts">
+          <summary>Try a pro demo account</summary>
+          <div className="demo-list">
+            {proDemoAccounts.map((account) => (
+              <button
+                key={account.id}
+                className="demo-row"
+                type="button"
+                data-testid={`pro-demo-${account.id}`}
+                disabled={busy}
+                onClick={() => enterProDemo(account.email)}
+              >
+                <Avatar name={account.name} />
+                <span>
+                  <strong>{account.name}</strong>
+                  <span className="muted small">{account.detail}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="small muted">Demo password for every profile: {demoPassword}</p>
+        </details>
+      )}
     </div>
   );
 }
