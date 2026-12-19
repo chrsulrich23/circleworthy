@@ -50,7 +50,6 @@ export const demoAccounts: DemoAccount[] = [
     email: "sarah@sitters.example",
     role: "sitter",
     detail: "Sitter · CPR, car, $18/hr",
-    featured: true,
   },
   {
     id: "usr_jess",
@@ -107,6 +106,7 @@ export const demoAccounts: DemoAccount[] = [
     email: "helen@pros.example",
     role: "sitter",
     detail: "Plumber · licensed",
+    featured: true,
   },
   {
     id: "usr_marcus",
@@ -155,7 +155,7 @@ export const demoAccounts: DemoAccount[] = [
     name: "Rita Navarro",
     email: "rita@pros.example",
     role: "sitter",
-    detail: "Roofer · leaks and inspections",
+    detail: "Roofer · licensed & insured",
   },
   {
     id: "usr_dale",
@@ -171,5 +171,30 @@ export const demoAccounts: DemoAccount[] = [
     role: "admin",
     detail: "Users, providers, fees, and disputes",
     featured: true,
+  },
+];
+
+/** One-tap pro seats shown on the service-pro signup screen in demo mode. */
+export const proDemoAccounts: DemoAccount[] = [
+  {
+    id: "usr_helen",
+    name: "Helen Cho",
+    email: "helen@pros.example",
+    role: "sitter",
+    detail: "Plumber · licensed trade pro",
+  },
+  {
+    id: "usr_rita",
+    name: "Rita Navarro",
+    email: "rita@pros.example",
+    role: "sitter",
+    detail: "Roofer · licensed & insured trade pro",
+  },
+  {
+    id: "usr_dale",
+    name: "Dale Brennan",
+    email: "dale@pros.example",
+    role: "sitter",
+    detail: "Home inspector · 4-point and mold",
   },
 ];

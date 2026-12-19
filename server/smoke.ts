@@ -8,7 +8,8 @@ import { coverageForCircleArea, parseCircleArea, placeFromCircleArea } from "../
 import { demoModeEnabled, demoResetOpen, demoResetStatus } from "./demo-mode.ts";
 import { AGE_RULE } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
-import { demoAccounts, demoPassword } from "../shared/demo.ts";
+import { demoAccounts, demoPassword, proDemoAccounts } from "../shared/demo.ts";
+import { liveLookupEnabled, lookupFloridaLicense, parseLiveDetailHtml, parseLiveSearchHtml } from "./dbpr.ts";
 import { inviteQrSvg, inviteSmsHref } from "../shared/qr.ts";
 import { freshnessLabel, rateScore, ratingLegend, ratingTier } from "../shared/score.ts";
 import { topProEligible } from "../shared/top-pro.ts";
@@ -268,6 +269,96 @@ async function raw(pathname: string, opts: { token?: string; headers?: Record<st
   });
   const buf = Buffer.from(await res.arrayBuffer());
   return { status: res.status, type: res.headers.get("content-type") || "", bytes: buf };
+}
+
+const LIVE_SEARCH_HTML = `
+<table>
+  <tr class="no-border-row">
+    <td class="text-center">Certified Plumbing Contractor</td>
+    <td class="text-center">
+      <form action="/portalsearches/VerifyLicensee/LicenseDetail" method="get">
+        <input id="ID" name="ID" type="hidden" value="E941FBE6942475F84E3177712B2CF505" />
+        <button type="submit">AARDVARK PLUMBING INC</button>
+      </form>
+    </td>
+    <td class="text-center">DBA</td>
+    <td class="text-center">CFC056678<br />Cert Plumbing</td>
+    <td class="text-center">Current, Active<br />08/31/2028</td>
+  </tr>
+  <tr class="no-border-row">
+    <td class="text-center">Certified Plumbing Contractor</td>
+    <td class="text-center">
+      <form action="/portalsearches/VerifyLicensee/LicenseDetail" method="get">
+        <input id="ID" name="ID" type="hidden" value="E941FBE6942475F84E3177712B2CF505" />
+        <button type="submit">SMITH, LAWRENCE C</button>
+      </form>
+    </td>
+    <td class="text-center">Primary</td>
+    <td class="text-center">CFC056678<br />Cert Plumbing</td>
+    <td class="text-center">Current, Active<br />08/31/2028</td>
+  </tr>
+</table>`;
+
+const LIVE_DETAIL_HTML = `
+<label Class="col-sm-3 col-form-label fw-bold" for="FullName">Name</label>
+<div class="col-sm-8 d-flex">SMITH, LAWRENCE C (Primary Name)</div>
+<label Class="col-sm-3 col-form-label fw-bold" for="ProfessionName">License Type</label>
+<div class="col-sm-8 d-flex">Certified Plumbing Contractor</div>
+<label Class="col-sm-3 col-form-label fw-bold" for="LicenseNumber">License Number</label>
+<div class="col-sm-8 d-flex">CFC056678</div>
+<label Class="col-sm-3 col-form-label fw-bold" for="LicStatus">Status</label>
+<div class="col-sm-8 d-flex">Current,Active</div>`;
+
+async function assertDbprLookup() {
+  assert(proDemoAccounts.map((account) => account.email).join(",") === "helen@pros.example,rita@pros.example,dale@pros.example", "pro signup lists Helen first, then the other trade demo pros");
+  assert(!proDemoAccounts.some((account) => account.email === "sarah@sitters.example"), "pro signup demo list does not include the babysitter");
+  assert(demoAccounts.some((account) => account.id === "usr_sarah" && account.email === "sarah@sitters.example" && account.featured !== true), "sarah stays in the full demo list without being featured");
+  assert(demoAccounts.filter((account) => account.featured).map((account) => account.id).join(",") === "usr_chris,usr_helen,usr_admin", "sign-in featured demos are the parent, the plumber, and admin");
+  const previousFlag = process.env.DBPR_LIVE_LOOKUP;
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.DBPR_LIVE_LOOKUP = "false";
+    assert(liveLookupEnabled() === false, "DBPR_LIVE_LOOKUP=false disables live HTTP calls");
+    const demoHit = await lookupFloridaLicense("CFC1429384", "CFC");
+    assert(demoHit.source === "demo" && demoHit.verified === true && demoHit.holderName === "Helen Cho", "seeded demo license resolves without live lookup");
+    const demoMiss = await lookupFloridaLicense("CFC9990001", "CFC");
+    assert(demoMiss.status === "not_found" && demoMiss.source === "demo" && demoMiss.verified === false, "unknown license stays not_found when live lookup is off");
+
+    process.env.DBPR_LIVE_LOOKUP = "true";
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      throw new Error("live DBPR should not run for seeded demo licenses");
+    }) as typeof fetch;
+    const demoFirst = await lookupFloridaLicense("HI481", "HI");
+    assert(demoFirst.source === "demo" && demoFirst.holderName === "Dale Brennan" && demoFirst.verified === true, "seeded demo licenses resolve before any live DBPR call");
+    assert(fetchCalls === 0, "demo-first lookup does not call Florida DBPR");
+
+    globalThis.fetch = (async () => {
+      throw new Error("network down");
+    }) as typeof fetch;
+    const fallback = await lookupFloridaLicense("CFC056678", "CFC");
+    assert(fallback.status === "not_found" && fallback.verified === false, "live lookup timeout or network error falls back to not_found");
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      const html = url.includes("LicenseDetail") ? LIVE_DETAIL_HTML : LIVE_SEARCH_HTML;
+      return new Response(html, { status: 200, headers: { "Content-Type": "text/html" } });
+    }) as typeof fetch;
+    const live = await lookupFloridaLicense("CFC056678", "CFC");
+    assert(live.source === "live" && live.verified === true && live.holderName === "SMITH, LAWRENCE C" && live.status === "active", `live DBPR lookup parses search and detail HTML, saw ${live.holderName} ${live.source} ${live.status}`);
+
+    const parsedSearch = parseLiveSearchHtml(LIVE_SEARCH_HTML, "CFC056678", "CFC");
+    assert(parsedSearch?.holderName === "SMITH, LAWRENCE C" && parsedSearch.verified === true, "search HTML prefers the primary licensee");
+    const parsedDetail = parseLiveDetailHtml(LIVE_DETAIL_HTML, "CFC056678", "CFC");
+    assert(parsedDetail?.holderName === "SMITH, LAWRENCE C" && parsedDetail.licenseType === "CFC", "detail HTML reads the Florida license fields");
+    const emptySearch = parseLiveSearchHtml("<p>There were no records found matching the search criteria.</p><h5>Search Results - 0 Records</h5>", "CFC9990001", "CFC");
+    assert(emptySearch?.status === "not_found", "empty DBPR search results parse as not_found");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousFlag === undefined) delete process.env.DBPR_LIVE_LOOKUP;
+    else process.env.DBPR_LIVE_LOOKUP = previousFlag;
+  }
 }
 
 async function assertCredentials(tokens: { chris: string; admin: string; helenLogin: string; sarahLogin: string }) {
@@ -2409,6 +2500,7 @@ async function main() {
     assert(outsiderHorse.status === 403, "a non-member cannot open a private circle");
     const helenTrade = await call("/api/me", { token: helenLogin });
     assert(helenTrade.data.user.careOnly !== true && helenTrade.data.user.companyName === "Hayes Plumbing", "a plumber keeps the company");
+    await assertDbprLookup();
     await assertCredentials({ chris, admin, helenLogin, sarahLogin });
     await assertCircleClusterUi(base);
     await assertProDemo();

@@ -1,4 +1,3 @@
-import { demoModeEnabled } from "./demo-mode.ts";
 import { LICENSE_TYPES, normalizeLicenseNumber, normalizeLicenseType } from "../shared/credentials.ts";
 
 export type DbprLookup = {
@@ -30,6 +29,14 @@ export const DEMO_DBPR: DemoRecord[] = [
 ];
 
 const demoByNumber = new Map(DEMO_DBPR.map((row) => [row.licenseNumber, row]));
+const DBPR_ORIGIN = "https://www.myfloridalicense.com";
+const DBPR_SEARCH_URL = `${DBPR_ORIGIN}/portalsearches/VerifyLicensee/Results`;
+const DBPR_DETAIL_URL = `${DBPR_ORIGIN}/portalsearches/VerifyLicensee/LicenseDetail`;
+const LIVE_TIMEOUT_MS = 4000;
+const LIVE_HEADERS = {
+  Accept: "text/html",
+  "User-Agent": "CircleWorthy-staging-license-check",
+};
 
 export function registerDemoLicense(record: DemoRecord) {
   demoByNumber.set(normalizeLicenseNumber(record.licenseNumber), {
@@ -43,44 +50,157 @@ export function demoLicenseFor(licenseNumber: string) {
   return demoByNumber.get(normalizeLicenseNumber(licenseNumber)) ?? null;
 }
 
-function liveLookupEnabled() {
-  const flag = process.env.DBPR_LIVE_LOOKUP?.trim();
-  if (flag === "false") return false;
-  if (flag === "true") return true;
-  return !demoModeEnabled();
+export function liveLookupEnabled() {
+  return process.env.DBPR_LIVE_LOOKUP?.trim() !== "false";
 }
 
-function parseLiveHtml(html: string, licenseNumber: string): DbprLookup | null {
-  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-  if (!text.toUpperCase().includes(licenseNumber)) return null;
+function stripTags(html: string) {
+  return html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function licenseTypeFromText(label: string, licenseNumber: string) {
+  const text = label.toLowerCase();
+  const byLabel = LICENSE_TYPES.find((item) => text.includes(item.label.toLowerCase()));
+  if (byLabel) return byLabel.code;
+  const prefix = LICENSE_TYPES.find((item) => licenseNumber.startsWith(item.code));
+  return prefix?.code ?? "";
+}
+
+function statusFromText(text: string): "active" | "inactive" | "not_found" {
   const inactive = /null and void|inactive|revoked|suspended|delinquent/i.test(text);
   const active = /current,\s*active|license status[:\s]+active|\bactive\b/i.test(text) && !inactive;
-  const nameMatch = text.match(/Name\s+([A-Z][A-Za-z0-9 .,'-]{2,80})/);
+  if (active) return "active";
+  if (inactive) return "inactive";
+  return "not_found";
+}
+
+function lookupResult(
+  licenseNumber: string,
+  licenseType: string,
+  holderName: string | null,
+  status: "active" | "inactive" | "not_found",
+  source: "live" | "demo",
+): DbprLookup {
+  const verified = status === "active";
   return {
     licenseNumber,
-    licenseType: "",
-    status: active ? "active" : inactive ? "inactive" : "not_found",
-    holderName: nameMatch?.[1]?.trim() ?? null,
-    source: "live",
-    verified: active,
+    licenseType,
+    status,
+    holderName,
+    source,
+    verified,
   };
+}
+
+function applyRequestedType(result: DbprLookup, requestedType: string): DbprLookup {
+  if (!requestedType || !result.licenseType || result.licenseType === requestedType) {
+    return { ...result, licenseType: requestedType || result.licenseType };
+  }
+  return {
+    ...result,
+    licenseType: requestedType,
+    status: "not_found",
+    verified: false,
+  };
+}
+
+export function parseLiveSearchHtml(html: string, licenseNumber: string, licenseType: string): DbprLookup | null {
+  if (/there were no records found|search results\s*-\s*0 records/i.test(html)) {
+    return lookupResult(licenseNumber, licenseType, null, "not_found", "live");
+  }
+  const rows = [...html.matchAll(/<tr class="no-border-row">([\s\S]*?)<\/tr>/gi)];
+  const matches: { name: string; nameType: string; typeLabel: string; statusText: string; detailId: string | null }[] = [];
+  for (const row of rows) {
+    const cells = [...row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((cell) => cell[1]);
+    if (cells.length < 5) continue;
+    const numberText = normalizeLicenseNumber(stripTags(cells[3]).split(" ")[0] ?? "");
+    if (numberText !== licenseNumber) continue;
+    const name = stripTags(cells[1]);
+    const detailId = cells[1].match(/name="ID"[^>]*value="([A-Fa-f0-9]{32})"/i)?.[1] ?? null;
+    matches.push({
+      name,
+      nameType: stripTags(cells[2]),
+      typeLabel: stripTags(cells[0]),
+      statusText: stripTags(cells[4]),
+      detailId,
+    });
+  }
+  if (!matches.length) {
+    if (html.toUpperCase().includes(licenseNumber)) return null;
+    return lookupResult(licenseNumber, licenseType, null, "not_found", "live");
+  }
+  const preferred =
+    matches.find((row) => /primary/i.test(row.nameType) && (!licenseType || licenseTypeFromText(row.typeLabel, licenseNumber) === licenseType)) ??
+    matches.find((row) => /primary/i.test(row.nameType)) ??
+    matches[0];
+  const mappedType = licenseTypeFromText(preferred.typeLabel, licenseNumber);
+  const status = statusFromText(preferred.statusText);
+  return applyRequestedType(
+    lookupResult(licenseNumber, mappedType || licenseType, preferred.name || null, status === "not_found" ? "inactive" : status, "live"),
+    licenseType,
+  );
+}
+
+export function parseLiveDetailHtml(html: string, licenseNumber: string, licenseType: string): DbprLookup | null {
+  const text = stripTags(html);
+  if (!text.toUpperCase().includes(licenseNumber)) return null;
+  const nameMatch = html.match(/for="FullName">Name<\/label>\s*<div[^>]*>\s*([^<]+)/i) ?? text.match(/Name\s+([A-Z][A-Za-z0-9 .,'-]{2,80})/);
+  const typeMatch = html.match(/for="ProfessionName">License Type<\/label>\s*<div[^>]*>\s*([^<]+)/i);
+  const statusMatch = html.match(/for="LicStatus">Status<\/label>\s*<div[^>]*>\s*([^<]+)/i);
+  const numberMatch = html.match(/for="LicenseNumber">License Number<\/label>\s*<div[^>]*>\s*([^<]+)/i);
+  const foundNumber = normalizeLicenseNumber(numberMatch?.[1] ?? licenseNumber);
+  if (foundNumber !== licenseNumber) return null;
+  const holderName = nameMatch?.[1]?.replace(/\s*\(.*\)\s*$/, "").trim() || null;
+  const mappedType = licenseTypeFromText(typeMatch?.[1] ?? "", licenseNumber);
+  const status = statusFromText(statusMatch?.[1] ?? text);
+  if (status === "not_found") return null;
+  return applyRequestedType(lookupResult(licenseNumber, mappedType || licenseType, holderName, status, "live"), licenseType);
+}
+
+function detailIdFromSearch(html: string, licenseNumber: string) {
+  const rows = [...html.matchAll(/<tr class="no-border-row">([\s\S]*?)<\/tr>/gi)];
+  for (const row of rows) {
+    if (!normalizeLicenseNumber(stripTags(row[1])).includes(licenseNumber)) continue;
+    const id = row[1].match(/name="ID"[^>]*value="([A-Fa-f0-9]{32})"/i)?.[1];
+    if (id) return id;
+  }
+  return html.match(/name="ID"[^>]*value="([A-Fa-f0-9]{32})"/i)?.[1] ?? null;
+}
+
+async function fetchLive(url: string, init: RequestInit, signal: AbortSignal) {
+  const res = await fetch(url, { ...init, signal, headers: { ...LIVE_HEADERS, ...(init.headers ?? {}) } });
+  if (!res.ok) return null;
+  return res.text();
 }
 
 async function liveLookup(licenseNumber: string, licenseType: string): Promise<DbprLookup | null> {
   if (!liveLookupEnabled()) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  const timer = setTimeout(() => controller.abort(), LIVE_TIMEOUT_MS);
   try {
-    const url = `https://www.myfloridalicense.com/LicenseDetail.asp?SID=&id=${encodeURIComponent(licenseNumber)}`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: "text/html", "User-Agent": "CircleWorthy-staging-license-check" },
+    const body = new URLSearchParams({
+      SearchType: "SearchByLicenseNumber",
+      LicNbr: licenseNumber,
+      SearchPartName: "False",
+      TotalRecords: "0",
     });
-    if (!res.ok) return null;
-    const html = await res.text();
-    const parsed = parseLiveHtml(html, licenseNumber);
-    if (!parsed) return null;
-    return { ...parsed, licenseType: licenseType || parsed.licenseType };
+    const searchHtml = await fetchLive(
+      DBPR_SEARCH_URL,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      },
+      controller.signal,
+    );
+    if (!searchHtml) return null;
+    const searchResult = parseLiveSearchHtml(searchHtml, licenseNumber, licenseType);
+    if (!searchResult || searchResult.status === "not_found") return searchResult;
+    const detailId = detailIdFromSearch(searchHtml, licenseNumber);
+    if (!detailId) return searchResult;
+    const detailHtml = await fetchLive(`${DBPR_DETAIL_URL}?ID=${encodeURIComponent(detailId)}`, { method: "GET" }, controller.signal);
+    if (!detailHtml) return searchResult;
+    return parseLiveDetailHtml(detailHtml, licenseNumber, licenseType) ?? searchResult;
   } catch {
     return null;
   } finally {
@@ -124,7 +244,14 @@ export async function lookupFloridaLicense(licenseNumberRaw: unknown, licenseTyp
   if (!LICENSE_TYPES.length) {
     throw new Error("License types are unavailable.");
   }
-  const live = await liveLookup(licenseNumber, licenseType);
-  if (live && live.status !== "not_found") return live;
+  if (demoLicenseFor(licenseNumber)) return demoLookup(licenseNumber, licenseType);
+  if (liveLookupEnabled()) {
+    try {
+      const live = await liveLookup(licenseNumber, licenseType);
+      if (live && live.status !== "not_found") return live;
+    } catch {
+      /* timeout or network errors fall through to not_found */
+    }
+  }
   return demoLookup(licenseNumber, licenseType);
 }
