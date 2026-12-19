@@ -91,7 +91,7 @@ export function Welcome() {
     <div className="auth-wrap">
       <div className="auth-card" data-testid="welcome">
         <BrandLockup size={52} className="hero" />
-        <h1 style={{ marginTop: 8 }}>Friends you trust. Pros they recommend.</h1>
+        <h1 style={{ marginTop: 8, marginBottom: 18 }}>Friends you trust. Pros they recommend.</h1>
         <div className="stack">
           <Link className="btn btn-primary btn-block" to="/signup?intent=client">Start or join a circle</Link>
           <Link className="btn btn-ghost btn-block" to="/signup?intent=pro">I'm a service pro</Link>
