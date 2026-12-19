@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { sharedCirclesLabel, sharedProsAcrossCircles, sharedProsCountLabel } from "../shared/shared-pros.ts";
+import { proDemoAccounts } from "../shared/demo.ts";
 import { assertProfilePrivacyUi } from "./profile-ui.ts";
 
 function assert(cond: unknown, message: string): asserts cond {
@@ -18,6 +19,46 @@ function chromePath() {
     "/usr/bin/chromium",
   ].filter((value): value is string => Boolean(value));
   return candidates.find((file) => existsSync(file)) ?? null;
+}
+
+async function pageText(page: Page, selector = "body") {
+  return page.$eval(selector, (node) => node.textContent || "");
+}
+
+async function signInAs(page: Page, uiBase: string, email: string) {
+  await page.evaluate(() => localStorage.removeItem("reliakin.token"));
+  await page.goto(uiBase, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='welcome']");
+  await page.click("[data-testid='open-signin']");
+  await page.waitForSelector("input[type='email']");
+  await page.$eval("input[type='email']", (node) => {
+    (node as { value: string }).value = "";
+  });
+  await page.$eval("input[type='password']", (node) => {
+    (node as { value: string }).value = "";
+  });
+  await page.type("input[type='email']", email);
+  await page.type("input[type='password']", "reliakin");
+  await page.click("form button.btn-primary");
+  await page.waitForSelector("[data-testid='circle-cluster'], .tabbar");
+  const skip = await page.$("[data-testid='walkthrough'] button");
+  if (skip) await skip.click();
+}
+
+async function assertProCircleHidesHomeownerBooking(page: Page, uiBase: string, label: string) {
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.goto(`${uiBase}/clubs/club_east`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='pro-circle-summary']");
+  const text = await pageText(page, "[data-testid='club-home']");
+  assert(!text.includes("Book or request a quote"), `${label} visiting /clubs/club_east does not see Book or request a quote`);
+  assert(!text.includes("Book a time, or ask 2–3 trusted pros for a quote."), `${label} circle page hides the homeowner quote prompt`);
+  assert(!text.includes("Ask the circle"), `${label} circle page hides Ask the circle`);
+  assert(!text.includes("Book a pro"), `${label} circle page hides Book a pro`);
+  assert(!text.includes("Invite someone to my circle"), `${label} circle page hides the member invite CTA`);
+  assert(!(await page.$("#book-or-quote")), `${label} circle page has no book-or-quote section`);
+  assert(text.includes("Your jobs here"), `${label} circle page keeps Your jobs here`);
+  assert(await page.$("[data-testid='member-count']"), `${label} circle page keeps the member count`);
+  assert(await page.$("[data-testid='customers-served']"), `${label} circle page keeps customers served`);
 }
 
 async function waitFor(url: string) {
@@ -73,6 +114,57 @@ async function assertCircleWalkthroughCopy(page: Page, label: string) {
   assert(!text.includes("Everyone in it shares"), `${label}: old circle share sentence is gone, saw ${text}`);
   assert(!text.includes("Everyone in the circle shares"), `${label}: alternate old circle share sentence is gone, saw ${text}`);
   assert(!text.includes("Everyone in your circle shares the sitters, lawn crews"), `${label}: sitters-first share sentence is gone, saw ${text}`);
+}
+
+async function assertProSignupDemoUi(page: Page, uiBase: string) {
+  await page.goto(`${uiBase}/signup?intent=client`, { waitUntil: "networkidle0" });
+  await page.evaluate(() => localStorage.removeItem("reliakin.token"));
+  await page.goto(`${uiBase}/signup?intent=client`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='signup']");
+  const clientDemo = await page.$("[data-testid='pro-demo-accounts']");
+  assert(!clientDemo, "member signup does not show pro demo accounts");
+
+  await page.goto(`${uiBase}/signup?intent=pro`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='signup']");
+  await page.waitForSelector("[data-testid='pro-demo-accounts']");
+  const heading = await page.$eval("[data-testid='pro-demo-accounts'] summary", (node) => node.textContent || "");
+  assert(heading.includes("Try a pro demo account"), `pro signup shows the demo heading, saw ${heading}`);
+  const rows = await page.$$eval("[data-testid='pro-demo-accounts'] .demo-row", (nodes) =>
+    nodes.map((node) => ({
+      id: node.getAttribute("data-testid") || "",
+      text: node.textContent || "",
+    })),
+  );
+  assert(rows.length === proDemoAccounts.length, `pro signup lists ${proDemoAccounts.length} trade demo accounts, saw ${rows.length}`);
+  assert(rows[0]?.id === "pro-demo-usr_helen", "pro signup lists Helen Cho first");
+  for (const account of proDemoAccounts) {
+    const row = rows.find((item) => item.id === `pro-demo-${account.id}`);
+    assert(row, `pro signup lists ${account.name}`);
+    assert(row.text.includes(account.name) && row.text.includes(account.detail), `pro signup row copy for ${account.name}`);
+  }
+  assert(!rows.some((item) => /sarah bennett/i.test(item.text)), "pro signup demo list does not include Sarah Bennett");
+  await assertNoHorizontalOverflow(page, "pro signup demo accounts");
+
+  await page.goto(uiBase, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='welcome']");
+  await page.click("[data-testid='open-signin']");
+  await page.waitForSelector("[data-testid='demo-accounts']");
+  await page.click("[data-testid='demo-accounts'] summary");
+  await page.waitForSelector("[data-testid='demo-usr_helen']");
+  const featured = await page.$$eval("[data-testid='demo-accounts'] .demo-row", (nodes) =>
+    nodes.map((node) => node.getAttribute("data-testid") || ""),
+  );
+  assert(featured.includes("demo-usr_helen"), "sign-in featured demos include Helen Cho");
+  assert(!featured.includes("demo-usr_sarah"), "sign-in featured demos do not include the babysitter");
+  assert(!featured.includes("demo-usr_rita"), "sign-in featured demos keep Rita off the short list");
+
+  await page.goto(`${uiBase}/signup?intent=pro`, { waitUntil: "networkidle0" });
+  await page.waitForSelector("[data-testid='pro-demo-usr_helen']");
+  await page.click("[data-testid='pro-demo-usr_helen']");
+  await page.waitForFunction(`location.pathname === "/home"`);
+  const skip = await page.$("[data-testid='walkthrough'] button");
+  if (skip) await skip.click();
+  await page.evaluate(() => localStorage.removeItem("reliakin.token"));
 }
 
 async function assertPrivacyPromiseCopy(page: Page, label: string) {
@@ -312,6 +404,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     });
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
+    await assertProSignupDemoUi(page, uiBase);
     await page.goto(uiBase, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='welcome']");
     await assertHeroCopy(page, "[data-testid='welcome']", "welcome");
@@ -440,6 +533,8 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(`${uiBase}/clubs/club_east`, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='quote-request']");
+    const memberCircleText = await pageText(page, "[data-testid='club-home']");
+    assert(memberCircleText.includes("Book or request a quote"), "member visiting /clubs/club_east still sees Book or request a quote");
     const startQuote = await page.$("[data-testid='quote-request'] button.btn-ghost");
     assert(startQuote, "circle page has a quote request");
     await startQuote!.click();
@@ -482,6 +577,12 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.goto(`${uiBase}/home`, { waitUntil: "networkidle0" });
     await assertHeroCopy(page, "[data-testid='provider-home'] .page-head-home", "pro home");
     await assertPrivacyPromiseCopy(page, "pro home");
+    await assertProCircleHidesHomeownerBooking(page, uiBase, "babysitter");
+    const invitedBy = await page.$("[data-testid='invited-by']");
+    if (invitedBy) {
+      const invitedText = await invitedBy.evaluate((node) => node.textContent || "");
+      assert(invitedText.includes("Invited by"), "babysitter circle page keeps Invited by");
+    }
     const repairCalls: string[] = [];
     page.on("request", (request) => {
       if (request.url().includes("/api/me/repair-quotes")) repairCalls.push(request.url());
@@ -502,6 +603,8 @@ export async function assertCircleClusterUi(apiBase: string) {
     assert(!proLookup, "pro profile does not show permit lookup");
     await page.goto(`${uiBase}/sitters/usr_diego`, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='pro-profile-blocked']");
+    await signInAs(page, uiBase, "diego@pros.example");
+    await assertProCircleHidesHomeownerBooking(page, uiBase, "trade pro");
   } catch (error) {
     if (browser) {
       const pages = await browser.pages();

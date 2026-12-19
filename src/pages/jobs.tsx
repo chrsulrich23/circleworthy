@@ -270,7 +270,7 @@ export function JobSheet() {
         booking={booking}
         canSend={Boolean(sitter)}
         busy={busy}
-        onEta={(minutes) => act(`/api/bookings/${booking.id}/en-route`, { etaMinutes: minutes })}
+        onEta={(choice) => act(`/api/bookings/${booking.id}/en-route`, choice)}
       />
       <div className="stack">
         {(booking.canAccept || booking.canRespond) && (

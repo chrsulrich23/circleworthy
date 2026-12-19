@@ -5,6 +5,8 @@ export type Role = "parent" | "sitter" | "admin";
 export type User = {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   role: Role;
   photoUrl: string | null;
   city: string | null;
@@ -142,6 +144,7 @@ export type Booking = {
   canAccept: boolean;
   canRespond?: boolean;
   enRouteEtaMinutes?: number | null;
+  enRouteEtaTime?: string | null;
   enRouteAt?: string | null;
   stillVouch?: StillVouch | null;
   wrap?: { completed: number } | null;

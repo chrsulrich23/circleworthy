@@ -13,6 +13,7 @@ import {
 } from "../shared/circle-area.ts";
 import { ageInYears } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
+import { joinPersonName, splitPersonName } from "../shared/member-name.ts";
 import { categoryBySlug, cleanSubServices } from "../shared/catalog.ts";
 import { normalizePricingMode, priceHeadline } from "../shared/price.ts";
 import { isCareCategory, isCareOnly } from "../shared/care.ts";
@@ -20,6 +21,7 @@ import { askCategoryName, isAskCategory } from "../shared/ask.ts";
 import { isCircleColor } from "../shared/circle-color.ts";
 import { circleGroup, circleIsSocial } from "../shared/groups.ts";
 import { cleanSmsPhone } from "../shared/qr.ts";
+import { exactEtaMessage, formatClockTime, normalizeClockTime } from "../shared/time.ts";
 import { changed, get, all, run, uid, now, migrate } from "./db.ts";
 import { resetDemo, seed } from "./seed.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
@@ -100,7 +102,9 @@ import {
   publicOrigin,
   trackRequestOrigin,
   ratingExpr,
+  requiredPhone,
   requiredText,
+  readPersonName,
   sampleInvite,
   scoreFor,
   sharedClubIds,
@@ -262,7 +266,8 @@ app.get("/api/auth/config", (_req, res) => {
 app.post("/api/auth/register", h(async (req, res) => {
   const body = bodyOf(req);
   const email = assertEmail(body.email);
-  const name = requiredText(body.name, "Name", 80);
+  const person = readPersonName(body);
+  const phone = requiredPhone(body.phone);
   const password = String(body.password ?? "");
   const role = body.role === "sitter" ? "sitter" : body.role === "parent" ? "parent" : "";
   if (!role) throw new HttpError(400, "Choose member or service pro.");
@@ -278,9 +283,9 @@ app.post("/api/auth/register", h(async (req, res) => {
   const id = uid("usr");
   const ts = now();
   run(
-    `INSERT INTO users (id, email, password_hash, role, name, auth_provider, age_confirmed, created_at)
-     VALUES (?, ?, ?, ?, ?, 'email', ?, ?)`,
-    [id, email, hashPassword(password), role, name, ageConfirmed, ts],
+    `INSERT INTO users (id, email, password_hash, role, name, first_name, last_name, phone, auth_provider, age_confirmed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'email', ?, ?)`,
+    [id, email, hashPassword(password), role, person.name, person.firstName, person.lastName, phone, ageConfirmed, ts],
   );
   if (role === "sitter") {
     const chosen = cleanSubServices(body.subServices);
@@ -294,7 +299,6 @@ app.post("/api/auth/register", h(async (req, res) => {
     }
     const businessName = optionalText(body.businessName, 80) || null;
     const license = optionalText(body.license, 160) || null;
-    const phone = optionalText(body.phone, 40) || null;
     const city = optionalText(body.city, 60) || null;
     const rateRaw = body.hourlyRateCents;
     const rate = rateRaw === undefined || rateRaw === null || rateRaw === "" ? null : Number(rateRaw);
@@ -311,11 +315,10 @@ app.post("/api/auth/register", h(async (req, res) => {
        WHERE id = ?`,
       [businessName, businessName, license, phone, city, rate, stripe, id],
     );
-  } else if (optionalText(body.brokerage, 80) || optionalText(body.license, 160) || optionalText(body.phone, 40)) {
-    run("UPDATE users SET brokerage = ?, license_text = ?, phone = ? WHERE id = ?", [
+  } else if (optionalText(body.brokerage, 80) || optionalText(body.license, 160)) {
+    run("UPDATE users SET brokerage = ?, license_text = ? WHERE id = ?", [
       optionalText(body.brokerage, 80) || null,
       optionalText(body.license, 160) || null,
-      optionalText(body.phone, 40) || null,
       id,
     ]);
   }
@@ -395,16 +398,17 @@ app.post("/api/auth/magic/finish", h(async (req, res) => {
   ]);
   if (!link || link.expires_at < now()) throw new HttpError(400, "That sign-in link expired. Request a new one.");
   if (userByEmail(link.email)) throw new HttpError(409, "That email already has an account. Open the link again to sign in.");
-  const name = requiredText(body.name, "Name", 80);
+  const person = readPersonName(body);
+  const phone = requiredPhone(body.phone);
   const role = body.role === "sitter" ? "sitter" : body.role === "parent" ? "parent" : "";
   if (!role) throw new HttpError(400, "Choose member or service pro.");
   const password = String(body.password ?? "");
   if (password && password.length < 8) throw new HttpError(400, "Use at least 8 characters for the password.");
   const id = uid("usr");
   run(
-    `INSERT INTO users (id, email, password_hash, role, name, auth_provider, created_at)
-     VALUES (?, ?, ?, ?, ?, 'email', ?)`,
-    [id, link.email, password ? hashPassword(password) : null, role, name, now()],
+    `INSERT INTO users (id, email, password_hash, role, name, first_name, last_name, phone, auth_provider, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'email', ?)`,
+    [id, link.email, password ? hashPassword(password) : null, role, person.name, person.firstName, person.lastName, phone, now()],
   );
   const aged = applySignupAge(id, role, body, []);
   run("DELETE FROM magic_links WHERE token = ?", [token]);
@@ -461,16 +465,20 @@ app.get("/api/auth/google/callback", h(async (req, res) => {
     const profileRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
       headers: { Authorization: `Bearer ${tokenJson.access_token}` },
     });
-    const profile = (await profileRes.json()) as { email?: string; name?: string };
+      const profile = (await profileRes.json()) as { email?: string; name?: string; given_name?: string; family_name?: string };
     if (!profile.email) return fail("Google didn't share an email address.");
     const email = normalizeEmail(profile.email);
     let user = userByEmail(email);
     if (!user) {
       const role = saved.role === "sitter" ? "sitter" : "parent";
       const id = uid("usr");
+      const split = splitPersonName(profile.name || email.split("@")[0]);
+      const firstName = String(profile.given_name ?? "").trim() || split.firstName;
+      const lastName = String(profile.family_name ?? "").trim() || split.lastName;
+      const name = joinPersonName(firstName, lastName) || profile.name || email.split("@")[0];
       run(
-        `INSERT INTO users (id, email, role, name, auth_provider, created_at) VALUES (?, ?, ?, ?, 'google', ?)`,
-        [id, email, role, profile.name || email.split("@")[0], now()],
+        `INSERT INTO users (id, email, role, name, first_name, last_name, auth_provider, created_at) VALUES (?, ?, ?, ?, ?, ?, 'google', ?)`,
+        [id, email, role, name, firstName || null, lastName || null, now()],
       );
       user = userById(id)!;
     }
@@ -579,12 +587,21 @@ app.patch("/api/me", requireAuth, h(async (req, res) => {
     sets.push(`${column} = ?`);
     params.push(value);
   };
-  if ("name" in body) set("name", requiredText(body.name, "Name", 80));
+  if ("firstName" in body || "lastName" in body || "name" in body) {
+    const person = readPersonName({
+      firstName: "firstName" in body ? body.firstName : user.first_name,
+      lastName: "lastName" in body ? body.lastName : user.last_name,
+      name: "name" in body ? body.name : undefined,
+    });
+    set("first_name", person.firstName);
+    set("last_name", person.lastName);
+    set("name", person.name);
+  }
   if ("shortNameOnly" in body) {
     if (user.role !== "parent") throw new HttpError(403, "Short names are a member privacy option.");
     set("short_name_only", body.shortNameOnly === true || body.shortNameOnly === 1 || body.shortNameOnly === "1" ? 1 : 0);
   }
-  if ("phone" in body) set("phone", optionalText(body.phone, 40) || null);
+  if ("phone" in body) set("phone", requiredPhone(body.phone));
   if ("address" in body) set("address", optionalText(body.address, 120) || null);
   if ("city" in body) set("city", optionalText(body.city, 60) || null);
   if ("state" in body) set("state", optionalText(body.state, 40) || null);
@@ -1082,6 +1099,13 @@ app.post("/api/clubs", requireAuth, h((req, res) => {
     throw new HttpError(403, "Only members can create circles. Pros join circles by invitation.");
   }
   const body = bodyOf(req);
+  if (!String(user.email ?? "").trim()) throw new HttpError(400, "Add your email before creating a circle.");
+  let creatorPhone = String(user.phone ?? "").trim();
+  if (!creatorPhone && "creatorPhone" in body) {
+    creatorPhone = requiredPhone(body.creatorPhone);
+    run("UPDATE users SET phone = ? WHERE id = ?", [creatorPhone, user.id]);
+  }
+  if (!creatorPhone) throw new HttpError(400, "Add your phone number before creating a circle.");
   const name = requiredText(body.name, "Circle name", 80);
   const description = optionalText(body.description, 280);
   const context = optionalText(body.context, 40);
@@ -3459,19 +3483,57 @@ app.post("/api/bookings/:id/en-route", requireAuth, h((req, res) => {
   if (user.role !== "sitter" || booking.provider_id !== user.id) {
     throw new HttpError(403, "Only the booked pro can share an ETA.");
   }
-  const minutes = Number(bodyOf(req).etaMinutes);
-  if (![10, 15, 20, 30].includes(minutes)) throw new HttpError(400, "Choose 10, 15, 20, or 30 minutes.");
+  const body = bodyOf(req);
+  const etaTime = body.etaTime == null || body.etaTime === "" ? null : normalizeClockTime(body.etaTime);
+  if (body.etaTime != null && body.etaTime !== "" && !etaTime) {
+    throw new HttpError(400, "Pick a valid ETA time.");
+  }
+  const minutes = etaTime ? null : Number(body.etaMinutes);
+  if (!etaTime && ![10, 15, 20, 30].includes(minutes as number)) {
+    throw new HttpError(400, "Choose 10, 15, 20, or 30 minutes.");
+  }
   const ts = now();
   transition(
     booking,
-    `UPDATE bookings SET en_route_eta_minutes = ?, en_route_at = ?, updated_at = ?
+    `UPDATE bookings SET en_route_eta_minutes = ?, en_route_eta_time = ?, en_route_at = ?, updated_at = ?
      WHERE id = ? AND status = 'confirmed' AND provider_id = ?`,
-    [minutes, ts, ts, booking.id, user.id],
+    [minutes, etaTime, ts, ts, booking.id, user.id],
     "Mark on the way after the job is confirmed.",
   );
-  notify(booking.parent_id, `${user.name} is on the way. About ${minutes} minutes.`, `/bookings/${booking.id}`);
+  if (etaTime) {
+    const clock = formatClockTime(etaTime);
+    notify(booking.parent_id, `${user.name} is on the way — ETA ${clock}`, `/bookings/${booking.id}`);
+    postBookingChat(booking, user.id, exactEtaMessage(etaTime));
+  } else {
+    notify(booking.parent_id, `${user.name} is on the way. About ${minutes} minutes.`, `/bookings/${booking.id}`);
+  }
   res.json({ booking: presentBooking(user, booking.id) });
 }));
+
+function postBookingChat(booking: BookingRow, senderId: string, body: string) {
+  if (!booking.provider_id) return;
+  const existing = get<{ id: string }>(
+    "SELECT id FROM threads WHERE booking_id = ? AND client_id = ? AND provider_id = ?",
+    [booking.id, booking.parent_id, booking.provider_id],
+  );
+  const threadId = existing?.id ?? uid("thr");
+  if (!existing) {
+    run("INSERT INTO threads (id, booking_id, client_id, provider_id, created_at) VALUES (?, ?, ?, ?, ?)", [
+      threadId,
+      booking.id,
+      booking.parent_id,
+      booking.provider_id,
+      now(),
+    ]);
+  }
+  run("INSERT INTO messages (id, thread_id, sender_id, body, created_at) VALUES (?, ?, ?, ?, ?)", [
+    uid("msg"),
+    threadId,
+    senderId,
+    body,
+    now(),
+  ]);
+}
 
 app.post("/api/bookings/:id/start", requireAuth, h((req, res) => {
   const user = me(req);

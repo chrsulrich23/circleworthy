@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -8,16 +9,18 @@ import { coverageForCircleArea, parseCircleArea, placeFromCircleArea } from "../
 import { demoModeEnabled, demoResetOpen, demoResetStatus } from "./demo-mode.ts";
 import { AGE_RULE } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
-import { demoAccounts, demoPassword } from "../shared/demo.ts";
+import { demoAccounts, demoPassword, proDemoAccounts } from "../shared/demo.ts";
+import { liveLookupEnabled, lookupFloridaLicense, parseLiveDetailHtml, parseLiveSearchHtml } from "./dbpr.ts";
 import { inviteQrSvg, inviteSmsHref } from "../shared/qr.ts";
 import { freshnessLabel, rateScore, ratingLegend, ratingTier } from "../shared/score.ts";
 import { topProEligible } from "../shared/top-pro.ts";
 import { coiState, insuredThroughLabel } from "../shared/credentials.ts";
 import { prosMatchingTrade } from "../shared/quote.ts";
 import { canUseRepairQuotes } from "../shared/repair-quotes.ts";
-import { timeGreeting } from "../shared/time.ts";
+import { exactEtaMessage, formatClockTime, timeGreeting } from "../shared/time.ts";
 import { formatPublicMemberName } from "../shared/member-name.ts";
 import { assertCircleClusterUi } from "./cluster-ui.ts";
+import { assertOnMyWayUi } from "./eta-ui.ts";
 
 const require = createRequire(import.meta.url);
 const jsQR = require("jsqr") as (
@@ -49,15 +52,21 @@ async function ready() {
   throw new Error("API did not start");
 }
 
+const signupPhone = "352-555-0101";
+
 async function call(pathname: string, opts: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+  let body = opts.body;
+  if (pathname === "/api/auth/register" && body && typeof body === "object" && !Array.isArray(body) && !("phone" in body)) {
+    body = { phone: signupPhone, ...(body as Record<string, unknown>) };
+  }
   const res = await fetch(`${base}${pathname}`, {
-    method: opts.method ?? (opts.body ? "POST" : "GET"),
+    method: opts.method ?? (body ? "POST" : "GET"),
     headers: {
-      ...(opts.body ? { "Content-Type": "application/json" } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
       ...(opts.headers ?? {}),
     },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
@@ -201,11 +210,46 @@ async function assertProDemo() {
   assert(wrongEta.status === 400, "eta choices are 10, 15, 20, or 30");
   const eta = await call("/api/bookings/book_handy_ana/en-route", { token: owen, body: { etaMinutes: 15 } });
   assert(eta.status === 200 && eta.data.booking.enRouteEtaMinutes === 15 && eta.data.booking.enRouteAt, "on my way stores the eta");
+  assert(!eta.data.booking.enRouteEtaTime, "minute presets leave the exact ETA time empty");
   const ana = await login("ana@ocala.example");
   const anaView = await call("/api/bookings/book_handy_ana", { token: ana });
   assert(anaView.data.booking.enRouteEtaMinutes === 15 && anaView.data.booking.status === "confirmed", "homeowner sees the eta");
+  const anaNotes = await call("/api/notifications", { token: ana });
+  assert(
+    (anaNotes.data.items as { message: string }[]).some((item) => item.message.includes("About 15 minutes")),
+    "minute preset notification stays about 15 minutes",
+  );
   const started = await call("/api/bookings/book_handy_ana/start", { method: "POST", token: owen });
   assert(started.status === 200 && started.data.booking.status === "in_progress", "start still moves a confirmed job");
+  assert(formatClockTime("18:00") === "6:00 PM" && formatClockTime("18:15") === "6:15 PM", "clock times format in 12-hour time");
+  assert(exactEtaMessage("18:00") === "On my way — ETA 6:00 PM", "exact ETA copy uses 12-hour time");
+  const diegoEta = await login("diego@pros.example");
+  const badClock = await call("/api/bookings/book_lawn_ana/en-route", { token: diegoEta, body: { etaTime: "25:00" } });
+  assert(badClock.status === 400, "an invalid ETA clock time is rejected");
+  const exact = await call("/api/bookings/book_lawn_ana/en-route", { token: diegoEta, body: { etaTime: "18:00" } });
+  assert(
+    exact.status === 200 && exact.data.booking.enRouteEtaTime === "18:00" && !exact.data.booking.enRouteEtaMinutes && exact.data.booking.enRouteAt,
+    `exact ETA stores 18:00 ${exact.status} ${exact.data.error ?? ""}`,
+  );
+  const anaExact = await call("/api/bookings/book_lawn_ana", { token: ana });
+  assert(anaExact.data.booking.enRouteEtaTime === "18:00" && anaExact.data.booking.status === "confirmed", "homeowner sees the exact ETA time");
+  const anaExactNotes = await call("/api/notifications", { token: ana });
+  assert(
+    (anaExactNotes.data.items as { message: string }[]).some((item) => item.message.includes("ETA 6:00 PM")),
+    "exact ETA notification uses 6:00 PM",
+  );
+  const anaInbox = await call("/api/inbox", { token: ana });
+  const lawnThread = (anaInbox.data.threads as { id: string; bookingId: string | null; lastBody: string | null }[]).find(
+    (row) => row.bookingId === "book_lawn_ana",
+  );
+  assert(lawnThread?.lastBody === "On my way — ETA 6:00 PM", `exact ETA chat uses 6:00 PM, saw ${lawnThread?.lastBody ?? "none"}`);
+  const laterExact = await call("/api/bookings/book_lawn_ana/en-route", { token: diegoEta, body: { etaTime: "18:15" } });
+  assert(laterExact.status === 200 && laterExact.data.booking.enRouteEtaTime === "18:15", "exact ETA can be updated to 18:15");
+  const anaLaterNotes = await call("/api/notifications", { token: ana });
+  assert(
+    (anaLaterNotes.data.items as { message: string }[]).some((item) => item.message.includes("ETA 6:15 PM")),
+    "updated exact ETA notification uses 6:15 PM",
+  );
   const after = await call("/api/home", { token: owen });
   assert(after.data.morning.pendingRequests === pendingBefore - 1, "accepting a direct request clears it from the morning count");
   const finished = await call("/api/bookings/book_mech_ana", { token: ana });
@@ -268,6 +312,96 @@ async function raw(pathname: string, opts: { token?: string; headers?: Record<st
   });
   const buf = Buffer.from(await res.arrayBuffer());
   return { status: res.status, type: res.headers.get("content-type") || "", bytes: buf };
+}
+
+const LIVE_SEARCH_HTML = `
+<table>
+  <tr class="no-border-row">
+    <td class="text-center">Certified Plumbing Contractor</td>
+    <td class="text-center">
+      <form action="/portalsearches/VerifyLicensee/LicenseDetail" method="get">
+        <input id="ID" name="ID" type="hidden" value="E941FBE6942475F84E3177712B2CF505" />
+        <button type="submit">AARDVARK PLUMBING INC</button>
+      </form>
+    </td>
+    <td class="text-center">DBA</td>
+    <td class="text-center">CFC056678<br />Cert Plumbing</td>
+    <td class="text-center">Current, Active<br />08/31/2028</td>
+  </tr>
+  <tr class="no-border-row">
+    <td class="text-center">Certified Plumbing Contractor</td>
+    <td class="text-center">
+      <form action="/portalsearches/VerifyLicensee/LicenseDetail" method="get">
+        <input id="ID" name="ID" type="hidden" value="E941FBE6942475F84E3177712B2CF505" />
+        <button type="submit">SMITH, LAWRENCE C</button>
+      </form>
+    </td>
+    <td class="text-center">Primary</td>
+    <td class="text-center">CFC056678<br />Cert Plumbing</td>
+    <td class="text-center">Current, Active<br />08/31/2028</td>
+  </tr>
+</table>`;
+
+const LIVE_DETAIL_HTML = `
+<label Class="col-sm-3 col-form-label fw-bold" for="FullName">Name</label>
+<div class="col-sm-8 d-flex">SMITH, LAWRENCE C (Primary Name)</div>
+<label Class="col-sm-3 col-form-label fw-bold" for="ProfessionName">License Type</label>
+<div class="col-sm-8 d-flex">Certified Plumbing Contractor</div>
+<label Class="col-sm-3 col-form-label fw-bold" for="LicenseNumber">License Number</label>
+<div class="col-sm-8 d-flex">CFC056678</div>
+<label Class="col-sm-3 col-form-label fw-bold" for="LicStatus">Status</label>
+<div class="col-sm-8 d-flex">Current,Active</div>`;
+
+async function assertDbprLookup() {
+  assert(proDemoAccounts.map((account) => account.email).join(",") === "helen@pros.example,rita@pros.example,dale@pros.example", "pro signup lists Helen first, then the other trade demo pros");
+  assert(!proDemoAccounts.some((account) => account.email === "sarah@sitters.example"), "pro signup demo list does not include the babysitter");
+  assert(demoAccounts.some((account) => account.id === "usr_sarah" && account.email === "sarah@sitters.example" && account.featured !== true), "sarah stays in the full demo list without being featured");
+  assert(demoAccounts.filter((account) => account.featured).map((account) => account.id).join(",") === "usr_chris,usr_helen,usr_admin", "sign-in featured demos are the parent, the plumber, and admin");
+  const previousFlag = process.env.DBPR_LIVE_LOOKUP;
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.DBPR_LIVE_LOOKUP = "false";
+    assert(liveLookupEnabled() === false, "DBPR_LIVE_LOOKUP=false disables live HTTP calls");
+    const demoHit = await lookupFloridaLicense("CFC1429384", "CFC");
+    assert(demoHit.source === "demo" && demoHit.verified === true && demoHit.holderName === "Helen Cho", "seeded demo license resolves without live lookup");
+    const demoMiss = await lookupFloridaLicense("CFC9990001", "CFC");
+    assert(demoMiss.status === "not_found" && demoMiss.source === "demo" && demoMiss.verified === false, "unknown license stays not_found when live lookup is off");
+
+    process.env.DBPR_LIVE_LOOKUP = "true";
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      throw new Error("live DBPR should not run for seeded demo licenses");
+    }) as typeof fetch;
+    const demoFirst = await lookupFloridaLicense("HI481", "HI");
+    assert(demoFirst.source === "demo" && demoFirst.holderName === "Dale Brennan" && demoFirst.verified === true, "seeded demo licenses resolve before any live DBPR call");
+    assert(fetchCalls === 0, "demo-first lookup does not call Florida DBPR");
+
+    globalThis.fetch = (async () => {
+      throw new Error("network down");
+    }) as typeof fetch;
+    const fallback = await lookupFloridaLicense("CFC056678", "CFC");
+    assert(fallback.status === "not_found" && fallback.verified === false, "live lookup timeout or network error falls back to not_found");
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      const html = url.includes("LicenseDetail") ? LIVE_DETAIL_HTML : LIVE_SEARCH_HTML;
+      return new Response(html, { status: 200, headers: { "Content-Type": "text/html" } });
+    }) as typeof fetch;
+    const live = await lookupFloridaLicense("CFC056678", "CFC");
+    assert(live.source === "live" && live.verified === true && live.holderName === "SMITH, LAWRENCE C" && live.status === "active", `live DBPR lookup parses search and detail HTML, saw ${live.holderName} ${live.source} ${live.status}`);
+
+    const parsedSearch = parseLiveSearchHtml(LIVE_SEARCH_HTML, "CFC056678", "CFC");
+    assert(parsedSearch?.holderName === "SMITH, LAWRENCE C" && parsedSearch.verified === true, "search HTML prefers the primary licensee");
+    const parsedDetail = parseLiveDetailHtml(LIVE_DETAIL_HTML, "CFC056678", "CFC");
+    assert(parsedDetail?.holderName === "SMITH, LAWRENCE C" && parsedDetail.licenseType === "CFC", "detail HTML reads the Florida license fields");
+    const emptySearch = parseLiveSearchHtml("<p>There were no records found matching the search criteria.</p><h5>Search Results - 0 Records</h5>", "CFC9990001", "CFC");
+    assert(emptySearch?.status === "not_found", "empty DBPR search results parse as not_found");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousFlag === undefined) delete process.env.DBPR_LIVE_LOOKUP;
+    else process.env.DBPR_LIVE_LOOKUP = previousFlag;
+  }
 }
 
 async function assertCredentials(tokens: { chris: string; admin: string; helenLogin: string; sarahLogin: string }) {
@@ -523,6 +657,8 @@ async function main() {
     assert(typeof me.data.user.createdAt === "string" && me.data.user.createdAt.length > 8, "me returns createdAt");
     assert(me.data.user.shortNameOnly === false, "shortNameOnly defaults to false");
     assert(me.data.user.name === "Chris Ulrich", "a member still sees their own full name");
+    assert(me.data.user.firstName === "Chris" && me.data.user.lastName === "Ulrich", "me returns first and last name");
+    assert(Boolean(me.data.user.phone), "seeded demo members keep a phone number");
     assert(typeof home.data.user.createdAt === "string", "home user returns createdAt");
     assert(home.data.clubs.length === 5, "chris clubs");
     assert(home.data.clubs.some((club: { id: string }) => club.id === "club_noble"), "noble club");
@@ -590,6 +726,49 @@ async function main() {
     assert(sarahNameCheck.data.user.name === "Sarah Bennett", "pro display names stay unchanged");
     const shortOff = await call("/api/me", { method: "PATCH", token: chris, body: { shortNameOnly: false } });
     assert(shortOff.status === 200 && shortOff.data.user.shortNameOnly === false, "short name toggle turns back off");
+    const missingLast = await call("/api/auth/register", {
+      body: { firstName: "Sam", email: "sam.last@example.com", password: "reliakin1", role: "parent", phone: signupPhone, ...adult },
+    });
+    assert(missingLast.status === 400 && missingLast.data.error === "Enter both your first and last name.", `signup without a last name is rejected ${missingLast.status} ${missingLast.data.error ?? ""}`);
+    const singleName = await call("/api/auth/register", {
+      body: { name: "Madonna", email: "madonna@example.com", password: "reliakin1", role: "parent", phone: signupPhone, ...adult },
+    });
+    assert(singleName.status === 400 && singleName.data.error === "Enter both your first and last name.", `single-word signup name is rejected ${singleName.status} ${singleName.data.error ?? ""}`);
+    const missingPhone = await call("/api/auth/register", {
+      body: { firstName: "Riley", lastName: "Chen", email: "riley.phone@example.com", password: "reliakin1", role: "parent", phone: "", ...adult },
+    });
+    assert(missingPhone.status === 400 && missingPhone.data.error === "Enter your phone number.", `signup without a phone is rejected ${missingPhone.status} ${missingPhone.data.error ?? ""}`);
+    const namedSignup = await call("/api/auth/register", {
+      body: { firstName: "Riley", lastName: "Chen", email: "riley.chen@example.com", password: "reliakin1", role: "parent", phone: signupPhone, ...adult },
+    });
+    assert(namedSignup.status === 201, `signup with first and last name ${namedSignup.status} ${namedSignup.data.error ?? ""}`);
+    assert(
+      namedSignup.data.user.firstName === "Riley" && namedSignup.data.user.lastName === "Chen" && namedSignup.data.user.name === "Riley Chen",
+      "signup stores firstName, lastName, and name",
+    );
+    const namedMe = await call("/api/me", { token: namedSignup.data.token });
+    assert(namedMe.data.user.firstName === "Riley" && namedMe.data.user.lastName === "Chen" && namedMe.data.user.name === "Riley Chen", "/api/me returns firstName, lastName, and name");
+    const missingProfileLast = await call("/api/me", { method: "PATCH", token: namedSignup.data.token, body: { firstName: "Riley", lastName: "" } });
+    assert(missingProfileLast.status === 400 && missingProfileLast.data.error === "Enter both your first and last name.", `profile save without a last name is rejected ${missingProfileLast.status} ${missingProfileLast.data.error ?? ""}`);
+    const renamed = await call("/api/me", { method: "PATCH", token: namedSignup.data.token, body: { firstName: "Riley", lastName: "Chen" } });
+    assert(renamed.status === 200 && renamed.data.user.name === "Riley Chen", "profile save keeps first and last name");
+    const shortNamed = await call("/api/me", { method: "PATCH", token: namedSignup.data.token, body: { shortNameOnly: true } });
+    assert(shortNamed.status === 200 && shortNamed.data.user.shortNameOnly === true, "short name toggle still saves with first and last name");
+    const db = new DatabaseSync(dbPath);
+    db.prepare("UPDATE users SET phone = NULL WHERE id = ?").run(namedSignup.data.user.id);
+    db.close();
+    const noPhoneCircle = await call("/api/clubs", {
+      token: namedSignup.data.token,
+      body: { name: "Riley's street", category: "neighborhood", area: "Ocala, FL" },
+    });
+    assert(noPhoneCircle.status === 400 && noPhoneCircle.data.error === "Add your phone number before creating a circle.", `circle create without a phone is rejected ${noPhoneCircle.status} ${noPhoneCircle.data.error ?? ""}`);
+    const phoneCircle = await call("/api/clubs", {
+      token: namedSignup.data.token,
+      body: { name: "Riley's street", category: "neighborhood", area: "Ocala, FL", creatorPhone: signupPhone },
+    });
+    assert(phoneCircle.status === 201 && phoneCircle.data.club?.id, `circle create with a phone succeeds ${phoneCircle.status} ${phoneCircle.data.error ?? ""}`);
+    const phoneSaved = await call("/api/me", { token: namedSignup.data.token });
+    assert(phoneSaved.data.user.phone === signupPhone, "creating a circle saves the missing phone onto the profile");
     const mayaEastFull = await call("/api/clubs/club_east", { token: mayaViewer });
     assert(
       mayaEastFull.data.members.some((member: { id: string; name: string }) => member.id === "usr_chris" && member.name === "Chris Ulrich"),
@@ -889,7 +1068,7 @@ async function main() {
 
     const admin = await login(demoAccounts.find((account) => account.role === "admin")!.email);
     const summary = await call("/api/admin/summary", { token: admin });
-    assert(summary.data.counts.clubs === 12, "admin clubs");
+    assert(summary.data.counts.clubs === 13, "admin clubs");
     const made = await call("/api/clubs", { token: chris, body: { name: "Pickup line", category: "school", description: "Parents from afternoon pickup.", area: "Ocala, FL" } });
     assert(made.status === 201 && made.data.club?.id && made.data.club.category === "school" && made.data.club.name === "Pickup line", `social circle ${made.status} ${made.data.error ?? made.data.club?.category}`);
     assert(made.data.club.area === "Ocala, FL", "created circle stores Area / City");
@@ -2409,8 +2588,10 @@ async function main() {
     assert(outsiderHorse.status === 403, "a non-member cannot open a private circle");
     const helenTrade = await call("/api/me", { token: helenLogin });
     assert(helenTrade.data.user.careOnly !== true && helenTrade.data.user.companyName === "Hayes Plumbing", "a plumber keeps the company");
+    await assertDbprLookup();
     await assertCredentials({ chris, admin, helenLogin, sarahLogin });
     await assertCircleClusterUi(base);
+    await assertOnMyWayUi(base);
     await assertProDemo();
     console.log("smoke ok");
   } catch (error) {

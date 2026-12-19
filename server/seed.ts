@@ -6,6 +6,7 @@ import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
 import { ensureCredentials } from "./seed-credentials.ts";
 import { ensureScale } from "./seed-scale.ts";
 import { all, clearAllTables, get, run, transaction } from "./db.ts";
+import { backfillUserNames } from "./db.ts";
 import { hashPassword, notify } from "./lib.ts";
 
 function isoDays(offset: number) {
@@ -213,6 +214,29 @@ const extras: Record<string, Extra> = {
     maxKids: 3,
     verification: "verified",
     bio: "Nurse tech at AdventHealth Ocala. Evenings only. I teach CPR, so medical needs don't rattle me.",
+  },
+  usr_holly: {
+    phone: "352-555-0142",
+    city: "Ocala",
+    state: "FL",
+  },
+  usr_wes: {
+    phone: "352-555-0155",
+    city: "Ocala",
+    state: "FL",
+  },
+  usr_rita: {
+    phone: "352-555-0168",
+    city: "Ocala",
+    state: "FL",
+  },
+  usr_dale: {
+    phone: "352-555-0174",
+    city: "Ocala",
+    state: "FL",
+  },
+  usr_admin: {
+    phone: "352-555-0100",
   },
 };
 
@@ -1159,6 +1183,7 @@ export function seed() {
   ensureOvernightVouches();
   ensureScale();
   ensureCredentials();
+  backfillUserNames();
 }
 
 function ensureOvernightVouches() {

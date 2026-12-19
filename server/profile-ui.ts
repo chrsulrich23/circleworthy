@@ -40,6 +40,9 @@ export async function assertProfilePrivacyUi(page: Page, uiBase: string, apiBase
   assert(shortOff, "short name toggle defaults off");
   const shortPreview = await page.$eval("[data-testid='short-name-preview']", (node) => node.textContent || "");
   assert(shortPreview.includes("Chris U."), `short name preview uses the member's formatted name, saw ${shortPreview}`);
+  const firstNameField = await page.$eval("input[autocomplete='given-name']", (node) => (node as { value: string }).value);
+  const lastNameField = await page.$eval("input[autocomplete='family-name']", (node) => (node as { value: string }).value);
+  assert(firstNameField === "Chris" && lastNameField === "Ulrich", `profile splits the member name, saw ${firstNameField} ${lastNameField}`);
   await page.click("[data-testid='short-name-toggle-input']");
   await page.waitForSelector("[data-testid='short-name-saved']");
   const shortOn = await page.$eval("[data-testid='short-name-toggle-input']", (node) => (node as { checked: boolean }).checked);
@@ -80,8 +83,11 @@ export async function assertProfilePrivacyUi(page: Page, uiBase: string, apiBase
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      firstName: "Riley",
+      lastName: "Chen",
       name: "Riley Chen",
       email,
+      phone: "352-555-0101",
       password,
       role: "parent",
       dateOfBirth: "1990-04-12",

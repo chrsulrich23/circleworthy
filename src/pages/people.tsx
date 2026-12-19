@@ -28,7 +28,8 @@ import { VouchForm } from "../vouch-form";
 import { priceSentimentLabel } from "../../shared/vouch";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
 import { PermitLookup } from "../permit-lookup";
-import { formatPublicMemberName } from "../../shared/member-name";
+import { formatPublicMemberName, splitPersonName } from "../../shared/member-name";
+import { PersonNameFields, PhoneField } from "../fields";
 
 type SitterCard = User & {
   inMyClubs: boolean;
@@ -628,7 +629,10 @@ export function ProfilePage() {
   }, []);
   useEffect(() => {
     if (!user) return;
+    const split = splitPersonName(user.name);
     setForm({
+      firstName: user.firstName || split.firstName,
+      lastName: user.lastName || split.lastName,
       name: user.name,
       phone: user.phone ?? "",
       address: user.address ?? "",
@@ -677,7 +681,9 @@ export function ProfilePage() {
     setSaved(false);
     try {
       const body: Record<string, unknown> = {
-        name: form.name,
+        firstName: form.firstName,
+        lastName: form.lastName,
+        name: `${form.firstName ?? ""} ${form.lastName ?? ""}`.trim(),
         phone: form.phone,
         address: form.address,
         city: form.city,
@@ -886,8 +892,13 @@ export function ProfilePage() {
         </div>
       ))}
       <form className="stack" onSubmit={save}>
-        <label className="field"><span>Name</span><input value={form.name ?? ""} onChange={(event) => set("name", event.target.value)} /></label>
-        <label className="field"><span>Phone</span><input value={form.phone ?? ""} onChange={(event) => set("phone", event.target.value)} /></label>
+        <PersonNameFields
+          firstName={form.firstName ?? ""}
+          lastName={form.lastName ?? ""}
+          onFirstName={(value) => set("firstName", value)}
+          onLastName={(value) => set("lastName", value)}
+        />
+        <PhoneField value={form.phone ?? ""} onChange={(value) => set("phone", value)} />
         <label className="field"><span>Address</span><input value={form.address ?? ""} onChange={(event) => set("address", event.target.value)} /></label>
         <div className="row">
           <label className="field"><span>City</span><input value={form.city ?? ""} onChange={(event) => set("city", event.target.value)} /></label>
@@ -905,7 +916,7 @@ export function ProfilePage() {
             <label htmlFor="short-name-toggle">
               <strong>Show first name + last initial only</strong>
               <span className="muted small" style={{ display: "block" }} data-testid="short-name-preview">
-                Shows as {formatPublicMemberName(user.name, true)} to other members in your circles instead of your full name.
+                Shows as {formatPublicMemberName(`${form.firstName ?? ""} ${form.lastName ?? ""}`.trim() || user.name, true, { firstName: form.firstName, lastName: form.lastName })} to other members in your circles instead of your full name.
               </span>
               {shortNameSaved && <span className="success small" data-testid="short-name-saved">Saved.</span>}
             </label>

@@ -2,6 +2,7 @@ import "./env.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { joinPersonName, splitPersonName } from "../shared/member-name.ts";
 
 const dbPath = process.env.DATABASE_PATH || path.join(process.cwd(), "data", "reliakin.sqlite");
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -315,6 +316,9 @@ export function migrate() {
   ensureColumn("users", "consent_token", "TEXT");
   ensureColumn("users", "discoverable_outside_circles", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn("users", "short_name_only", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("users", "first_name", "TEXT");
+  ensureColumn("users", "last_name", "TEXT");
+  backfillUserNames();
   ensureColumn("users", "facebook_url", "TEXT");
   ensureColumn("users", "instagram_url", "TEXT");
   ensureColumn("users", "license_number", "TEXT");
@@ -374,6 +378,7 @@ export function migrate() {
   ensureColumn("bookings", "completion_photo", "TEXT");
   ensureColumn("bookings", "shared_to_circle", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("bookings", "en_route_eta_minutes", "INTEGER");
+  ensureColumn("bookings", "en_route_eta_time", "TEXT");
   ensureColumn("bookings", "en_route_at", "TEXT");
   ensureColumn("children", "gender", "TEXT");
   db.exec(`
@@ -706,6 +711,31 @@ export function clearAllTables() {
     throw error;
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
+  }
+}
+
+/** Fill first_name / last_name from `name`, and keep `name` as "First Last". */
+export function backfillUserNames() {
+  const rows = all<{ id: string; name: string; first_name: string | null; last_name: string | null }>(
+    "SELECT id, name, first_name, last_name FROM users",
+  );
+  for (const row of rows) {
+    const storedFirst = String(row.first_name ?? "").trim();
+    const storedLast = String(row.last_name ?? "").trim();
+    if (storedFirst && storedLast) {
+      const synced = joinPersonName(storedFirst, storedLast);
+      if (synced && synced !== row.name) run("UPDATE users SET name = ? WHERE id = ?", [synced, row.id]);
+      continue;
+    }
+    const split = splitPersonName(row.name);
+    const firstName = storedFirst || split.firstName;
+    const lastName = storedLast || split.lastName;
+    run("UPDATE users SET first_name = ?, last_name = ?, name = ? WHERE id = ?", [
+      firstName || null,
+      lastName || null,
+      joinPersonName(firstName, lastName) || row.name,
+      row.id,
+    ]);
   }
 }
 

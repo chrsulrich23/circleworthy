@@ -12,7 +12,8 @@ import { hoursBetween, timeGreeting, totalCents } from "../shared/time.ts";
 import { isCareCategory, isCareOnly } from "../shared/care.ts";
 import { coiIsCurrent, insuredThroughLabel } from "../shared/credentials.ts";
 import { safeWebsite } from "../shared/website.ts";
-import { formatPublicMemberName } from "../shared/member-name.ts";
+import { formatPublicMemberName, joinPersonName, splitPersonName } from "../shared/member-name.ts";
+import { cleanSmsPhone } from "../shared/qr.ts";
 import { all, get, run, uid, now } from "./db.ts";
 import { sendMail } from "./mail.ts";
 import { HttpError, feePercentFor, splitAmount } from "./payments.ts";
@@ -28,6 +29,8 @@ export type UserRow = {
   password_hash: string | null;
   role: Role;
   name: string;
+  first_name: string | null;
+  last_name: string | null;
   phone: string | null;
   photo_url: string | null;
   address: string | null;
@@ -157,6 +160,7 @@ export type BookingRow = {
   completion_photo: string | null;
   shared_to_circle: number | null;
   en_route_eta_minutes: number | null;
+  en_route_eta_time: string | null;
   en_route_at: string | null;
 };
 
@@ -203,10 +207,11 @@ export function shownMemberName(viewerId: string | null | undefined, person: Nam
   if (!person.role && person.id) {
     const row = userById(person.id);
     if (!row || row.role !== "parent") return name;
-    return formatPublicMemberName(name, row.short_name_only);
+    return formatPublicMemberName(name, row.short_name_only, storedPersonName(row));
   }
   if (person.role !== "parent") return name;
-  return formatPublicMemberName(name, person.short_name_only);
+  const stored = person.id ? userById(person.id) : undefined;
+  return formatPublicMemberName(name, person.short_name_only, stored ? storedPersonName(stored) : undefined);
 }
 
 /** Circle-facing name for the acting member, used in notifications other members read. */
@@ -312,6 +317,32 @@ export function optionalText(value: unknown, max: number) {
   return text;
 }
 
+export function requiredPhone(value: unknown) {
+  const text = String(value ?? "").trim();
+  if (!text || !cleanSmsPhone(text)) throw new HttpError(400, "Enter your phone number.");
+  if (text.length > 40) throw new HttpError(400, "That phone number is too long.");
+  return text;
+}
+
+export function readPersonName(body: { firstName?: unknown; lastName?: unknown; name?: unknown }) {
+  let firstName = String(body.firstName ?? "").trim();
+  let lastName = String(body.lastName ?? "").trim();
+  if ((!firstName || !lastName) && String(body.name ?? "").trim()) {
+    const split = splitPersonName(String(body.name));
+    if (!firstName) firstName = split.firstName;
+    if (!lastName) lastName = split.lastName;
+  }
+  if (!firstName || !lastName) throw new HttpError(400, "Enter both your first and last name.");
+  if (firstName.length > 40 || lastName.length > 40) throw new HttpError(400, "Name is too long.");
+  return { firstName, lastName, name: joinPersonName(firstName, lastName) };
+}
+
+export function storedPersonName(user: { name: string; first_name?: string | null; last_name?: string | null }) {
+  const firstName = String(user.first_name ?? "").trim() || splitPersonName(user.name).firstName;
+  const lastName = String(user.last_name ?? "").trim() || splitPersonName(user.name).lastName;
+  return { firstName, lastName, name: joinPersonName(firstName, lastName) || user.name };
+}
+
 export function assertDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new HttpError(400, "Pick a date.");
   const [year, month, day] = value.split("-").map(Number);
@@ -373,9 +404,10 @@ export function userDto(user: UserRow, level: "card" | "self" | "contact") {
   const rating = score.overallRating;
   const ratingCount = score.overallCount;
   const area = storedArea(user.service_area_json);
+  const names = storedPersonName(user);
   const card = {
     id: user.id,
-    name: user.name,
+    name: names.name,
     role: user.role,
     photoUrl: user.photo_url,
     city: user.city,
@@ -431,6 +463,8 @@ export function userDto(user: UserRow, level: "card" | "self" | "contact") {
   return applyCarePrivacy(user, {
     ...contact,
     email: user.email,
+    firstName: names.firstName,
+    lastName: names.lastName,
     discoverableOutsideCircles: proIsMinor(user) ? false : user.discoverable_outside_circles !== 0,
     minorPro: proIsMinor(user),
     stripeAccountId: user.stripe_account_id,
@@ -1185,6 +1219,7 @@ export function bookingDto(booking: BookingRow, user: UserRow, opts?: { reviews?
       booking.status === "requested" &&
       booking.provider_id === user.id,
     enRouteEtaMinutes: booking.en_route_eta_minutes ?? null,
+    enRouteEtaTime: booking.en_route_eta_time ?? null,
     enRouteAt: booking.en_route_at ?? null,
     stillVouch:
       access === "parent" && booking.provider_id && ["completed", "paid", "reviewed"].includes(booking.status)

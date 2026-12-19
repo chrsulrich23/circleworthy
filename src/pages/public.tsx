@@ -4,11 +4,13 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { AGE_RULE, ageInYears } from "../../shared/age";
 import { brand } from "../../shared/brand";
 import { byName, catalog, categoryBySlug } from "../../shared/catalog";
-import { demoAccounts, demoPassword } from "../../shared/demo";
+import { demoAccounts, demoPassword, proDemoAccounts } from "../../shared/demo";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import type { Role } from "../types";
 import { SpecialtyPicker } from "../specialties";
+import { PersonNameFields, PhoneField } from "../fields";
+import { splitPersonName } from "../../shared/member-name";
 import { ResetDemoButton } from "../pro-demo";
 import { AreaBadge, Avatar, BrandLockup, ErrorNote, Splash, messageOf, useTitle, PrivacyPromise } from "../ui";
 
@@ -287,13 +289,15 @@ function AgeFields({
 
 export function Signup() {
   useTitle("Create account");
-  const { user, booting, applyToken } = useAuth();
+  const { user, booting, applyToken, signIn, config } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const intent = params.get("intent");
   const [role, setRole] = useState<Role>(intent === "pro" ? "sitter" : "parent");
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [category, setCategory] = useState("babysitting");
   const [specialties, setSpecialties] = useState<string[]>([]);
@@ -303,7 +307,6 @@ export function Signup() {
   const [guardianEmail, setGuardianEmail] = useState("");
   const [guardianOk, setGuardianOk] = useState(false);
   const [businessName, setBusinessName] = useState("");
-  const [phone, setPhone] = useState("");
   const [city, setCity] = useState("");
   const [license, setLicense] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -319,8 +322,11 @@ export function Signup() {
       const data = await api<{ token: string }>("/api/auth/register", {
         body: {
           role,
-          name,
+          firstName,
+          lastName,
+          name: `${firstName} ${lastName}`.trim(),
           email,
+          phone,
           password,
           category: role === "sitter" ? category : undefined,
           subServices: role === "sitter" ? specialties : undefined,
@@ -330,7 +336,6 @@ export function Signup() {
           guardianEmail,
           guardianConsent: guardianOk,
           businessName: role === "sitter" ? businessName : undefined,
-          phone: role === "sitter" ? phone : undefined,
           city: role === "sitter" ? city : undefined,
           license: role === "sitter" ? license : undefined,
           payout: role === "sitter" ? "test" : undefined,
@@ -344,9 +349,23 @@ export function Signup() {
     }
   }
 
+  const showProDemo = config?.demoMode === true && role === "sitter";
+
+  async function enterProDemo(email: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(email, demoPassword);
+      navigate("/home");
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="auth-wrap">
-      <form className="auth-card stack" onSubmit={submit}>
+      <form className="auth-card stack" data-testid="signup" onSubmit={submit}>
         <BrandLockup size={36} />
         <Link className="back" to="/">Back</Link>
         <h1>{intent === "pro" ? "Set up your business" : intent === "client" ? "Start or join a circle" : `Join ${brand.name}`}</h1>
@@ -358,8 +377,9 @@ export function Signup() {
             <button type="button" className={role === "sitter" ? "on" : ""} onClick={() => setRole("sitter")}>I'm a service pro</button>
           </div>
         )}
-        <label className="field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label className="field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <PersonNameFields firstName={firstName} lastName={lastName} onFirstName={setFirstName} onLastName={setLastName} />
+        <label className="field"><span>Email</span><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <PhoneField value={phone} onChange={setPhone} />
         <label className="field"><span>Password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
         <AgeFields
           role={role}
@@ -389,7 +409,6 @@ export function Signup() {
               <p className="error">Babysitting is only offered by pros who are 18 or older.</p>
             )}
             <label className="field"><span>Business name</span><input value={businessName} onChange={(event) => setBusinessName(event.target.value)} /></label>
-            <label className="field"><span>Phone</span><input value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
             <label className="field"><span>City</span><input value={city} onChange={(event) => setCity(event.target.value)} /></label>
             <label className="field"><span>License, if you have one</span><input value={license} onChange={(event) => setLicense(event.target.value)} /></label>
             <p className="small muted">Payouts stay in test mode. A test payout account is saved with your profile.</p>
@@ -398,6 +417,30 @@ export function Signup() {
         <ErrorNote error={error} />
         <button className="btn btn-primary btn-block" disabled={busy || (dob !== "" && ageInYears(dob) !== null && ((ageInYears(dob) ?? 0) < 14 || (role !== "sitter" && (ageInYears(dob) ?? 0) < 18)))}>Create account</button>
       </form>
+      {showProDemo && (
+        <details className="fold" open style={{ marginTop: 16, width: "min(460px, 100%)" }} data-testid="pro-demo-accounts">
+          <summary>Try a pro demo account</summary>
+          <div className="demo-list">
+            {proDemoAccounts.map((account) => (
+              <button
+                key={account.id}
+                className="demo-row"
+                type="button"
+                data-testid={`pro-demo-${account.id}`}
+                disabled={busy}
+                onClick={() => enterProDemo(account.email)}
+              >
+                <Avatar name={account.name} />
+                <span>
+                  <strong>{account.name}</strong>
+                  <span className="muted small">{account.detail}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="small muted">Demo password for every profile: {demoPassword}</p>
+        </details>
+      )}
     </div>
   );
 }
@@ -411,7 +454,9 @@ export function Magic() {
   const { applyToken } = useAuth();
   const navigate = useNavigate();
   const [needs, setNeeds] = useState<{ email: string } | null>(null);
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [phone, setPhone] = useState("");
   const [role, setRole] = useState<Role>("parent");
   const [password, setPassword] = useState("");
   const [dob, setDob] = useState("");
@@ -456,7 +501,7 @@ export function Magic() {
     event.preventDefault();
     try {
       const data = await api<{ token: string }>("/api/auth/magic/finish", {
-        body: { token, name, role, password, dateOfBirth: dob, ageConfirmed: adultOk, guardianName, guardianEmail, guardianConsent: guardianOk },
+        body: { token, firstName, lastName, name: `${firstName} ${lastName}`.trim(), phone, role, password, dateOfBirth: dob, ageConfirmed: adultOk, guardianName, guardianEmail, guardianConsent: guardianOk },
       });
       await applyToken(data.token);
       navigate("/home");
@@ -477,7 +522,8 @@ export function Magic() {
               <button type="button" className={role === "parent" ? "on" : ""} onClick={() => setRole("parent")}>Member</button>
               <button type="button" className={role === "sitter" ? "on" : ""} onClick={() => setRole("sitter")}>Service pro</button>
             </div>
-            <label className="field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+            <PersonNameFields firstName={firstName} lastName={lastName} onFirstName={setFirstName} onLastName={setLastName} />
+            <PhoneField value={phone} onChange={setPhone} />
             <AgeFields role={role} dob={dob} setDob={setDob} adultOk={adultOk} setAdultOk={setAdultOk} guardianName={guardianName} setGuardianName={setGuardianName} guardianEmail={guardianEmail} setGuardianEmail={setGuardianEmail} guardianOk={guardianOk} setGuardianOk={setGuardianOk} />
             <label className="field"><span>Password, optional</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             <button className="btn btn-primary">Continue</button>
@@ -550,7 +596,8 @@ export function InviteAccept() {
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"login" | "signup">("signup");
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [brokerage, setBrokerage] = useState("");
@@ -566,7 +613,11 @@ export function InviteAccept() {
     api<InviteInfo>(`/api/invites/${token}`)
       .then((data) => {
         setInvite(data);
-        if (data.invitedName) setName(data.invitedName);
+        if (data.invitedName) {
+          const split = splitPersonName(data.invitedName);
+          setFirstName(split.firstName);
+          setLastName(split.lastName);
+        }
       })
       .catch((err) => setError(messageOf(err)));
   }, [token]);
@@ -592,8 +643,11 @@ export function InviteAccept() {
         else {
           const data = await api<{ token: string }>("/api/auth/register", {
             body: {
-              name,
+              firstName,
+              lastName,
+              name: `${firstName} ${lastName}`.trim(),
               email,
+              phone,
               password,
               role: invite?.role,
               category: invite?.role === "sitter" ? invite.service : undefined,
@@ -645,7 +699,10 @@ export function InviteAccept() {
                   <button type="button" className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>I have an account</button>
                 </div>
                 {mode === "signup" && (
-                  <label className="field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+                  <>
+                    <PersonNameFields firstName={firstName} lastName={lastName} onFirstName={setFirstName} onLastName={setLastName} />
+                    <PhoneField value={phone} onChange={setPhone} />
+                  </>
                 )}
                 {mode === "signup" && (
                   <AgeFields
@@ -666,10 +723,9 @@ export function InviteAccept() {
                   <>
                     <label className="field"><span>Brokerage</span><input value={brokerage} onChange={(event) => setBrokerage(event.target.value)} /></label>
                     <label className="field"><span>License number</span><input value={license} onChange={(event) => setLicense(event.target.value)} /></label>
-                    <label className="field"><span>Phone</span><input value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
                   </>
                 )}
-                <label className="field"><span>Email</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+                <label className="field"><span>Email</span><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
                 <label className="field"><span>Password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
               </>
             )}
