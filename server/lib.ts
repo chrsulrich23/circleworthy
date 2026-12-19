@@ -8,7 +8,7 @@ import { AGE_RULE, ageInYears } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
 import { categoryBySlug, cleanSubServices, jobFields, readDetails, readSubServices, validateFields } from "../shared/catalog.ts";
 import { anchorCents, normalizePricingMode, priceHeadline, type PricingMode } from "../shared/price.ts";
-import { hoursBetween, totalCents } from "../shared/time.ts";
+import { hoursBetween, timeGreeting, totalCents } from "../shared/time.ts";
 import { isCareCategory, isCareOnly } from "../shared/care.ts";
 import { coiIsCurrent, insuredThroughLabel } from "../shared/credentials.ts";
 import { safeWebsite } from "../shared/website.ts";
@@ -1294,13 +1294,6 @@ export function morningSummary(providerId: string): MorningSummary {
     pendingRequests,
     todayJobs,
   };
-}
-
-function timeGreeting(date = new Date()) {
-  const hour = date.getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
 }
 
 function localIsoDate() {

@@ -184,6 +184,71 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='overlap-node']");
     await page.evaluate("document.fonts.ready");
     await assertOverlapBadges(page, "[data-testid='profile-circles']", "mobile profile");
+    await page.click("[data-testid='profile-circles'] [data-testid='circle-ring'][data-circle='club_east']");
+    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-preview']");
+    const mobileMemberCount = await page.$$eval("[data-testid='profile-circles'] [data-testid='preview-member']", (nodes) => nodes.length);
+    const membersMore = await page.$("[data-testid='profile-circles'] [data-testid='preview-members-more']");
+    if (membersMore) {
+      assert(mobileMemberCount === 5, `mobile circle preview folds members after 5, saw ${mobileMemberCount}`);
+      const moreLabel = await membersMore.evaluate((node) => node.textContent || "");
+      assert(/^Show all \(\d+\)$/.test(moreLabel), `mobile members fold uses Show all (N), saw ${moreLabel}`);
+      await membersMore.click();
+      const expandedMembers = await page.$$eval("[data-testid='profile-circles'] [data-testid='preview-member']", (nodes) => nodes.length);
+      assert(expandedMembers > 5, "Show all reveals the rest of the member list");
+    }
+    const mobileProCount = await page.$$eval("[data-testid='profile-circles'] [data-testid='preview-pro']", (nodes) => nodes.length);
+    const prosMore = await page.$("[data-testid='profile-circles'] [data-testid='preview-pros-more']");
+    if (prosMore) {
+      assert(mobileProCount === 5, `mobile circle preview folds pros after 5, saw ${mobileProCount}`);
+    }
+
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.goto(`${uiBase}/clubs/club_east`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='quote-request']");
+    const startQuote = await page.$("[data-testid='quote-request'] button.btn-ghost");
+    assert(startQuote, "circle page has a quote request");
+    await startQuote!.click();
+    await page.waitForSelector("[data-testid='quote-trade']");
+    const tradeReady = Date.now();
+    while (Date.now() - tradeReady < 8000) {
+      const hasRoofing = await page.$eval("[data-testid='quote-trade']", (node) =>
+        [...(node as { options: { value: string }[] }).options].some((option) => option.value === "roofing"),
+      );
+      if (hasRoofing) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    await page.select("[data-testid='quote-trade']", "roofing");
+    await page.waitForSelector("[data-testid='quote-pros']");
+    const roofingNames = await page.$$eval("[data-testid='quote-pros'] label.check", (nodes) => nodes.map((node) => (node.textContent || "").trim()));
+    assert(roofingNames.length > 0, "roofing quote lists matching pros");
+    assert(roofingNames.every((name) => !/diego ramos|helen cho|sarah bennett/i.test(name)), `roofing quote stays on roofers, saw ${roofingNames.join(", ")}`);
+    assert(roofingNames.some((name) => /rita/i.test(name)), `roofing quote includes Rita, saw ${roofingNames.join(", ")}`);
+
+    await page.evaluate(() => localStorage.removeItem("reliakin.token"));
+    await page.goto(uiBase, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='welcome']");
+    await page.click("[data-testid='open-signin']");
+    await page.waitForSelector("input[type='email']");
+    await page.type("input[type='email']", "sarah@sitters.example");
+    await page.type("input[type='password']", "reliakin");
+    await page.click("form button.btn-primary");
+    await page.waitForSelector("[data-testid='circle-cluster'], .tabbar");
+    const skipSitter = await page.$("[data-testid='walkthrough'] button");
+    if (skipSitter) await skipSitter.click();
+    const repairCalls: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/me/repair-quotes")) repairCalls.push(request.url());
+    });
+    await page.goto(`${uiBase}/repair-quotes`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='repair-quotes-unavailable']");
+    const unavailable = await page.$eval("[data-testid='repair-quotes-unavailable']", (node) => node.textContent || "");
+    assert(unavailable.includes("Back to Jobs"), "babysitter repair quotes page offers Jobs");
+    assert(!unavailable.includes("InspectBid repair requests matched to your trade"), "babysitter does not see the trade repair quotes shell");
+    assert(repairCalls.length === 0, "babysitter repair quotes page never calls the InspectBid quotes endpoint");
+    await page.goto(`${uiBase}/history`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='history-blocked']");
+    await page.goto(`${uiBase}/sitters/usr_diego`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='pro-profile-blocked']");
   } catch (error) {
     if (browser) {
       const pages = await browser.pages();

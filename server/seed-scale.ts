@@ -48,6 +48,41 @@ function pick<T>(list: T[], index: number) {
   return list[index % list.length];
 }
 
+function usedDisplayNames() {
+  return new Set(all<{ name: string }>("SELECT name FROM users WHERE deleted_at IS NULL").map((row) => row.name.trim().toLowerCase()));
+}
+
+function unusedDisplayName(used: Set<string>, firstIndex: number, lastIndex: number) {
+  for (let spin = 0; spin < FIRST.length * LAST.length; spin += 1) {
+    const name = `${pick(FIRST, firstIndex + spin)} ${pick(LAST, lastIndex + spin * 7)}`;
+    const key = name.toLowerCase();
+    if (!used.has(key)) {
+      used.add(key);
+      return name;
+    }
+  }
+  const fallback = `Neighbor ${used.size + 1}`;
+  used.add(fallback.toLowerCase());
+  return fallback;
+}
+
+/** Scale seed used to wrap first/last names, so two members could share a display name. */
+export function uniquifyScaleNames() {
+  const rows = all<{ id: string; name: string }>("SELECT id, name FROM users WHERE deleted_at IS NULL ORDER BY id");
+  const used = new Set<string>();
+  for (const row of rows) {
+    const key = row.name.trim().toLowerCase();
+    const generated = row.id.startsWith("usr_mem_") || row.id.startsWith("usr_pro_");
+    if (!used.has(key)) {
+      used.add(key);
+      continue;
+    }
+    if (!generated) continue;
+    const next = unusedDisplayName(used, used.size, used.size * 3);
+    run("UPDATE users SET name = ? WHERE id = ?", [next, row.id]);
+  }
+}
+
 function ensureGainesvilleCircle() {
   if (get("SELECT 1 AS ok FROM clubs WHERE id = 'club_gainesville'")) return;
   const owner = get<{ id: string }>("SELECT id FROM users WHERE id = 'usr_chris'")?.id;
@@ -65,6 +100,7 @@ export function ensureScale() {
   if (!get("SELECT 1 AS ok FROM users WHERE id = 'usr_chris'")) return;
   ensureGainesvilleCircle();
   const passwordHash = hashPassword(demoPassword);
+  const takenNames = usedDisplayNames();
   const existingParents = Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role = 'parent' AND deleted_at IS NULL")?.n ?? 0);
   const existingPros = Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE role = 'sitter' AND deleted_at IS NULL")?.n ?? 0);
   const needParents = Math.max(0, 120 - existingParents);
@@ -73,7 +109,7 @@ export function ensureScale() {
   for (let index = 0; index < needParents; index += 1) {
     const id = `usr_mem_${String(index + 1).padStart(3, "0")}`;
     if (get("SELECT 1 AS ok FROM users WHERE id = ?", [id])) continue;
-    const name = `${pick(FIRST, index)} ${pick(LAST, index * 3 + 1)}`;
+    const name = unusedDisplayName(takenNames, index, index * 3 + 1);
     const city = index % 5 === 0 ? "Gainesville" : "Ocala";
     run(
       `INSERT INTO users (
@@ -119,7 +155,7 @@ export function ensureScale() {
     if (get("SELECT 1 AS ok FROM users WHERE id = ?", [id])) continue;
     const trade = pick(TRADES, index);
     const care = trade === "babysitting";
-    const name = `${pick(FIRST, index + 7)} ${pick(LAST, index + 11)}`;
+    const name = unusedDisplayName(takenNames, index + 7, index + 11);
     const company = care ? null : `${pick(LAST, index + 5)} ${catalog.find((item) => item.slug === trade)?.name ?? "Services"}`;
     run(
       `INSERT INTO users (
@@ -200,6 +236,7 @@ export function ensureScale() {
     );
   }
 
+  uniquifyScaleNames();
   run("UPDATE vouches SET price_sentiment = 'fair' WHERE id = 'vouch_maya_diego' AND (price_sentiment IS NULL OR price_sentiment = '')");
   run("UPDATE vouches SET price_sentiment = 'great' WHERE id = 'vouch_bob_sarah' AND (price_sentiment IS NULL OR price_sentiment = '')");
   run("UPDATE users SET last_active_at = COALESCE(last_active_at, created_at)");

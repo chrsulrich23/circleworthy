@@ -2989,6 +2989,18 @@ app.get("/api/search", requireAuth, h((req, res) => {
   );
   const scopedRows = scope === "in" && circleProviderIds ? rows.filter((row) => circleProviderIds.has(row.id)) : rows;
   const specialties = specialtiesOf(scopedRows.map((row) => row.id));
+  const categoriesByProvider = new Map<string, string[]>();
+  if (scopedRows.length) {
+    const marks = scopedRows.map(() => "?").join(", ");
+    for (const row of all<{ user_id: string; category: string }>(
+      `SELECT user_id, category FROM provider_services WHERE active = 1 AND user_id IN (${marks}) ORDER BY category`,
+      scopedRows.map((item) => item.id),
+    )) {
+      const list = categoriesByProvider.get(row.user_id) ?? [];
+      if (!list.includes(row.category)) list.push(row.category);
+      categoriesByProvider.set(row.user_id, list);
+    }
+  }
   const circleCount = new Map<string, number>();
   if (scopedRows.length) {
     const marks = scopedRows.map(() => "?").join(", ");
@@ -3006,6 +3018,7 @@ app.get("/api/search", requireAuth, h((req, res) => {
       ...userDto(row, "card"),
       circleCount: circleCount.get(row.id) ?? 0,
       specialties: specialties.get(row.id) ?? [],
+      categories: categoriesByProvider.get(row.id) ?? [],
       inMyClubs: seen.circles.length > 0,
       clubs: seen.circles,
       otherCircleCount: seen.otherCircleCount,

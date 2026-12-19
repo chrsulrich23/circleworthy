@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { circleColorKey, circleTone } from "../shared/circle-color";
 import { circleAreaLabel } from "../shared/circle-area";
@@ -329,6 +329,48 @@ function MemberLine({ member }: { member: { id: string; name: string } }) {
   );
 }
 
+const PREVIEW_FOLD = 5;
+
+function useNarrowPreview() {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 720px)");
+    const sync = () => setNarrow(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  return narrow;
+}
+
+function FoldPreviewList<T extends { id: string }>({
+  items,
+  render,
+  testId,
+  resetKey,
+}: {
+  items: T[];
+  render: (item: T) => ReactNode;
+  testId: string;
+  resetKey: string;
+}) {
+  const narrow = useNarrowPreview();
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [resetKey]);
+  const fold = narrow && items.length > PREVIEW_FOLD;
+  const shown = fold && !open ? items.slice(0, PREVIEW_FOLD) : items;
+  return (
+    <>
+      {shown.map((item) => render(item))}
+      {fold && (
+        <button className="btn btn-ghost preview-fold" type="button" data-testid={testId} onClick={() => setOpen((value) => !value)}>
+          {open ? "Show fewer" : `Show all (${items.length})`}
+        </button>
+      )}
+    </>
+  );
+}
+
 export function CircleCluster({
   circles,
   overlaps,
@@ -559,10 +601,20 @@ export function CircleCluster({
               <AreaBadge area={circleAreaLabel(preview.area, preview.city)} />
               <div className="circle-preview-list">
                 <h3 className="preview-heading" data-testid="preview-pros-heading">Pros</h3>
-                {(preview.pros ?? []).map((pro) => <ProLine key={pro.id} pro={pro} />)}
+                <FoldPreviewList
+                  items={preview.pros ?? []}
+                  resetKey={`${preview.id}-pros`}
+                  testId="preview-pros-more"
+                  render={(pro) => <ProLine key={pro.id} pro={pro} />}
+                />
                 {(preview.pros ?? []).length === 0 && <p className="muted">No pros in this circle yet.</p>}
                 <h3 className="preview-heading" data-testid="preview-members-heading">Members</h3>
-                {(preview.members ?? []).map((member) => <MemberLine key={member.id} member={member} />)}
+                <FoldPreviewList
+                  items={preview.members ?? []}
+                  resetKey={`${preview.id}-members`}
+                  testId="preview-members-more"
+                  render={(member) => <MemberLine key={member.id} member={member} />}
+                />
                 {(preview.members ?? []).length === 0 && (
                   <p className="muted">{preview.memberCount == null ? "Private member list" : "No members listed for this circle."}</p>
                 )}

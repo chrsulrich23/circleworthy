@@ -13,6 +13,9 @@ import { inviteQrSvg, inviteSmsHref } from "../shared/qr.ts";
 import { freshnessLabel, rateScore, ratingLegend, ratingTier } from "../shared/score.ts";
 import { topProEligible } from "../shared/top-pro.ts";
 import { coiState, insuredThroughLabel } from "../shared/credentials.ts";
+import { prosMatchingTrade } from "../shared/quote.ts";
+import { canUseRepairQuotes } from "../shared/repair-quotes.ts";
+import { timeGreeting } from "../shared/time.ts";
 import { assertCircleClusterUi } from "./cluster-ui.ts";
 
 const require = createRequire(import.meta.url);
@@ -1863,6 +1866,25 @@ async function main() {
     assert(demoModeEnabled({ NODE_ENV: "production", DEMO_MODE: "false" }) === false, "production stays off when demo mode is false");
     assert(demoModeEnabled({ NODE_ENV: "development", DEMO_MODE: "false" }) === false, "demo mode false hides the accounts locally");
     assert(demoModeEnabled({ NODE_ENV: "development", DEMO_MODE: " true " }) === true, "demo mode true ignores surrounding space");
+    assert(demoResetOpen({ NODE_ENV: "production" }) === false, "production hides demo reset");
+    assert(demoResetOpen({ NODE_ENV: "production", DEMO_MODE: "false" }) === false, "production stays closed when demo mode is false");
+    assert(demoResetOpen({ NODE_ENV: "production", DEMO_MODE: "true", DEMO_RESET_TOKEN: "secret" }) === false, "a reset token keeps the in-app reset closed");
+    assert(timeGreeting(new Date(2026, 0, 1, 10, 30)) === "Good morning", "late morning stays good morning");
+    assert(timeGreeting(new Date(2026, 0, 1, 12, 0)) === "Good afternoon", "noon starts good afternoon");
+    assert(timeGreeting(new Date(2026, 0, 1, 16, 59)) === "Good afternoon", "4:59 stays good afternoon");
+    assert(timeGreeting(new Date(2026, 0, 1, 17, 0)) === "Good evening", "5pm starts good evening");
+    assert(timeGreeting(new Date(2026, 0, 1, 22, 30)) === "Good evening", "10:30pm is good evening");
+    assert(canUseRepairQuotes({ role: "sitter", careOnly: true }) === false, "babysitters cannot use repair quotes");
+    assert(canUseRepairQuotes({ role: "sitter", careOnly: false }) === true, "trade pros can use repair quotes");
+    assert(canUseRepairQuotes({ role: "parent" }) === false, "members cannot use repair quotes");
+    const quotePros = [
+      { id: "rita", name: "Rita Navarro", categories: ["roofing"] },
+      { id: "diego", name: "Diego Ramos", categories: ["lawn"] },
+      { id: "helen", name: "Helen Cho", categories: ["plumbing"] },
+    ];
+    assert(prosMatchingTrade(quotePros, "roofing").map((pro) => pro.id).join(",") === "rita", "quote trade filter keeps only roofing pros");
+    assert(prosMatchingTrade(quotePros, "roofing", true).length === 3, "broaden shows every trusted pro");
+    assert(prosMatchingTrade(quotePros, "hvac").length === 0, "a trade with no matching pro is empty");
     assertNoFee(config.data, "auth config");
 
     const trustChris = await login("chris@ocala.example");
@@ -2171,6 +2193,35 @@ async function main() {
     const scaledSearch = await call("/api/search?scope=in&category=all", { token: chris });
     const scaledOut = await call("/api/search?scope=out&category=all", { token: chris });
     assert(scaledSearch.data.sitters.length + scaledOut.data.sitters.length >= 45, "seed has about 50 pros");
+    const ritaSearchCard = scaledSearch.data.sitters.find((row: { id: string; categories?: string[] }) => row.id === "usr_rita");
+    assert(ritaSearchCard?.categories?.includes("roofing"), "search cards list the pro's trades for quote filtering");
+    const horseClub = await call("/api/clubs/club_horse", { token: chris });
+    assert(horseClub.status === 200, "chris can open horse country");
+    const horseNames = (horseClub.data.members as { id: string; name: string }[]).map((member) => member.name);
+    assert(new Set(horseNames).size === horseNames.length, `horse country member names stay unique: ${horseNames.filter((name, index) => horseNames.indexOf(name) !== index).join(", ")}`);
+    assert(horseNames.filter((name) => name === "Vera Reed").length <= 1, "horse country does not list Vera Reed twice");
+    const horseIds = (horseClub.data.members as { id: string }[]).map((member) => member.id);
+    assert(new Set(horseIds).size === horseIds.length, "horse country has no duplicate member rows");
+    const eastAfterScale = await call("/api/clubs/club_east", { token: chris });
+    const eastNames = (eastAfterScale.data.members as { name: string }[]).map((member) => member.name);
+    assert(new Set(eastNames).size === eastNames.length, "ocala east member names stay unique");
+    const eastRoofers = (eastAfterScale.data.providers as { id: string; name: string; services?: { slug?: string }[] }[])
+      .filter((pro) => (pro.services ?? []).some((service) => service.slug === "roofing"));
+    assert(eastRoofers.some((pro) => pro.id === "usr_rita"), "east circle lists rita as a roofer");
+    assert(eastRoofers.every((pro) => (pro.services ?? []).some((service) => service.slug === "roofing")), "roofing quote options can be filtered by trade slug");
+    const sarahHistory = await call("/api/home-history", { token: sarahLogin });
+    assert(sarahHistory.status === 403, "a pro cannot open home history");
+    const sarahSeesDiego = await call("/api/sitters/usr_diego", { token: sarahLogin });
+    assert(sarahSeesDiego.status === 403, "a pro cannot open another pro's profile");
+    const laurenOutside = await login("lauren@sitters.example");
+    const laurenHorse = await call("/api/clubs/club_horse", { token: laurenOutside });
+    assert(laurenHorse.status === 403, "a pro outside the circle cannot open it");
+    const outsiderMember = await call("/api/auth/register", {
+      body: { name: "Outsider Member", email: "outsider.member@example.com", password: "reliakin1", role: "parent", ...adult },
+    });
+    assert(outsiderMember.status === 201, `outsider ${outsiderMember.status} ${outsiderMember.data.error ?? ""}`);
+    const outsiderHorse = await call("/api/clubs/club_horse", { token: outsiderMember.data.token });
+    assert(outsiderHorse.status === 403, "a non-member cannot open a private circle");
     const helenTrade = await call("/api/me", { token: helenLogin });
     assert(helenTrade.data.user.careOnly !== true && helenTrade.data.user.companyName === "Hayes Plumbing", "a plumber keeps the company");
     await assertCredentials({ chris, admin, helenLogin, sarahLogin });

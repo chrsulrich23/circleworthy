@@ -1,10 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { byName } from "../shared/catalog";
+import { prosMatchingTrade, type QuotePro } from "../shared/quote";
 import { ErrorNote, messageOf } from "./ui";
 import { resizePhoto } from "./photo";
-
-type ProOption = { id: string; name: string };
 
 export function QuoteRequest({
   pros,
@@ -12,7 +11,7 @@ export function QuoteRequest({
   presetIds = [],
   defaultCategory = "",
 }: {
-  pros: ProOption[];
+  pros: QuotePro[];
   clubId?: string;
   presetIds?: string[];
   defaultCategory?: string;
@@ -26,6 +25,7 @@ export function QuoteRequest({
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [broaden, setBroaden] = useState(false);
   useEffect(() => {
     api<{ categories: { slug: string; name: string; active: boolean }[] }>("/api/categories")
       .then((data) => {
@@ -36,6 +36,16 @@ export function QuoteRequest({
       })
       .catch(() => undefined);
   }, [category, defaultCategory]);
+  const matching = useMemo(() => prosMatchingTrade(pros, category, false), [pros, category]);
+  const visible = useMemo(() => prosMatchingTrade(pros, category, broaden), [pros, category, broaden]);
+  const tradeName = categories.find((item) => item.slug === category)?.name ?? "this trade";
+  useEffect(() => {
+    setBroaden(false);
+  }, [category]);
+  useEffect(() => {
+    const allowed = new Set(visible.map((pro) => pro.id));
+    setPicked((current) => current.filter((id) => allowed.has(id)));
+  }, [visible]);
   if (pros.length === 0) return null;
 
   function toggle(id: string) {
@@ -82,7 +92,7 @@ export function QuoteRequest({
         <form className="stack" onSubmit={submit}>
           <label className="field">
             <span>Trade</span>
-            <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            <select data-testid="quote-trade" value={category} onChange={(event) => setCategory(event.target.value)}>
               {categories.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
             </select>
           </label>
@@ -91,12 +101,23 @@ export function QuoteRequest({
             <textarea value={description} onChange={(event) => setDescription(event.target.value)} required placeholder="Describe the job in a sentence or two." />
           </label>
           <div className="stack" data-testid="quote-pros">
-            {pros.map((pro) => (
+            {visible.map((pro) => (
               <label key={pro.id} className="check">
                 <input type="checkbox" checked={picked.includes(pro.id)} onChange={() => toggle(pro.id)} />
                 {pro.name}
               </label>
             ))}
+            {matching.length === 0 && !broaden && (
+              <div className="stack" data-testid="quote-empty">
+                <p className="muted">No pros in this circle offer {tradeName}.</p>
+                <button className="btn btn-ghost" type="button" data-testid="quote-broaden" onClick={() => setBroaden(true)}>
+                  Show all pros in this circle
+                </button>
+              </div>
+            )}
+            {broaden && matching.length === 0 && (
+              <p className="muted small" data-testid="quote-broadened">Showing every trusted pro in this circle.</p>
+            )}
           </div>
           <label className="btn btn-ghost">
             Add a photo ({photos.length}/2)

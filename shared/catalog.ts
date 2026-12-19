@@ -51,7 +51,7 @@ export const catalog: CategoryDef[] = [
       { key: "cpr", label: "CPR certified", type: "boolean", profile: true },
       { key: "firstAid", label: "First aid", type: "boolean", profile: true },
       { key: "transportation", label: "Has a car", type: "boolean", profile: true },
-      { key: "pets", label: "OK with pets", type: "boolean", profile: true },
+      { key: "pets", label: "Good with pets", type: "boolean", profile: true },
       { key: "maxKids", label: "Max kids", type: "number", profile: true, required: true },
       { key: "petsOnSite", label: "Pets at home", type: "boolean", job: true },
     ],

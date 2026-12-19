@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { canUseRepairQuotes } from "../shared/repair-quotes";
 import { api } from "./api";
 import { useAuth } from "./auth";
-import { ErrorNote, messageOf } from "./ui";
+import { AccessDenied, ErrorNote, messageOf } from "./ui";
 
 export type RepairQuote = {
   id: string;
@@ -28,9 +29,10 @@ export function RepairQuotesPanel() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState("");
+  const allowed = canUseRepairQuotes(user);
 
   function load() {
-    if (!user || user.role !== "sitter" || user.careOnly || !user.inspectbidOptIn) {
+    if (!allowed || !user?.inspectbidOptIn) {
       setItems([]);
       return;
     }
@@ -39,9 +41,9 @@ export function RepairQuotesPanel() {
       .catch((err) => setError(messageOf(err)));
   }
 
-  useEffect(load, [user?.id, user?.inspectbidOptIn, user?.careOnly]);
+  useEffect(load, [allowed, user?.id, user?.inspectbidOptIn]);
 
-  if (!user || user.role !== "sitter" || user.careOnly) return null;
+  if (!allowed || !user) return null;
 
   async function submit(event: FormEvent, id: string) {
     event.preventDefault();
@@ -100,6 +102,18 @@ export function RepairQuotesPanel() {
 }
 
 export function RepairQuotesPage() {
+  const { user } = useAuth();
+  if (!canUseRepairQuotes(user)) {
+    return (
+      <AccessDenied
+        title="Repair Quotes aren't available"
+        body="InspectBid repair quotes are for trade and home-service pros. Babysitting jobs stay on your Jobs list."
+        to="/bookings"
+        action="Back to Jobs"
+        testId="repair-quotes-unavailable"
+      />
+    );
+  }
   return (
     <div className="stack-lg">
       <header className="page-head">
