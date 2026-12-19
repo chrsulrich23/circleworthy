@@ -49,7 +49,7 @@ async function assertPrivacyPromiseCopy(page: Page, label: string) {
   const notes = await page.$$eval("[data-testid='privacy-promise']", (nodes) =>
     nodes.map((node) => ({
       text: node.textContent || "",
-      visible: Boolean((node as HTMLElement).offsetWidth && (node as HTMLElement).offsetHeight),
+      visible: Boolean((node as { offsetWidth: number; offsetHeight: number }).offsetWidth && (node as { offsetWidth: number; offsetHeight: number }).offsetHeight),
     })),
   );
   assert(notes.length >= 1, `${label}: privacy note is on the page`);
