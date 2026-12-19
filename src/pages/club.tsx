@@ -556,7 +556,7 @@ export function ClubHome() {
           onSaved={load}
         />
       )}
-      {created && <p className="success" data-testid="circle-created">Circle created. Invite the people you know, and the pros they should meet.</p>}
+      {created && user.role === "parent" && <p className="success" data-testid="circle-created">Circle created. Invite the people you know, and the pros they should meet.</p>}
       {parent && !privateClub ? (
         <div className="action-grid">
           <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>
@@ -628,14 +628,16 @@ export function ClubHome() {
       {parent && (!privateClub || data.isAdmin) && (
         <MemberNotes clubId={id} pros={data.providers.map((pro) => ({ id: pro.id, name: pro.name }))} />
       )}
-      <section className="stack" id="book-or-quote">
-        <h2>Book or request a quote</h2>
-        <p className="muted small">Book a time, or ask 2–3 trusted pros for a quote.</p>
-        {parent && <Link className="btn btn-clay" to="/book">Book a pro</Link>}
-        {parent && data.providers.some((pro) => !pro.careOnly) && (
-          <QuoteRequest clubId={id} pros={data.providers.filter((pro) => !pro.careOnly).map((pro) => ({ id: pro.id, name: pro.name, categories: (pro.services ?? []).map((service) => service.slug).filter((slug): slug is string => Boolean(slug)) }))} />
-        )}
-      </section>
+      {user.role === "parent" && (
+        <section className="stack" id="book-or-quote" data-testid="book-or-quote">
+          <h2>Book or request a quote</h2>
+          <p className="muted small">Book a time, or ask 2–3 trusted pros for a quote.</p>
+          {parent && <Link className="btn btn-clay" to="/book">Book a pro</Link>}
+          {parent && data.providers.some((pro) => !pro.careOnly) && (
+            <QuoteRequest clubId={id} pros={data.providers.filter((pro) => !pro.careOnly).map((pro) => ({ id: pro.id, name: pro.name, categories: (pro.services ?? []).map((service) => service.slug).filter((slug): slug is string => Boolean(slug)) }))} />
+          )}
+        </section>
+      )}
       {user.role !== "sitter" && <>
       <div className="spread">
         <h2>Trusted pros</h2>
