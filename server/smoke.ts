@@ -565,7 +565,7 @@ async function main() {
 
     const admin = await login(demoAccounts.find((account) => account.role === "admin")!.email);
     const summary = await call("/api/admin/summary", { token: admin });
-    assert(summary.data.counts.clubs === 11, "admin clubs");
+    assert(summary.data.counts.clubs === 12, "admin clubs");
     const made = await call("/api/clubs", { token: chris, body: { name: "Pickup line", category: "school", description: "Parents from afternoon pickup.", area: "Ocala, FL" } });
     assert(made.status === 201 && made.data.club?.id && made.data.club.category === "school" && made.data.club.name === "Pickup line", `social circle ${made.status} ${made.data.error ?? made.data.club?.category}`);
     assert(made.data.club.area === "Ocala, FL", "created circle stores Area / City");
@@ -1981,6 +1981,59 @@ async function main() {
     assert(sarahProfile.data.user.careOnly === true && !sarahProfile.data.user.companyName && sarahProfile.data.user.pricingMode !== "estimate", "a babysitter profile stays care-only");
     const sarahGallery = await call("/api/me/gallery", { token: sarahLogin, body: { photoUrl: "/gallery/dale-after.svg", caption: "nope" } });
     assert(sarahGallery.status === 403, "a care pro cannot upload work photos");
+
+    const scaleSummary = await call("/api/admin/summary", { token: admin });
+    assert(scaleSummary.status === 200, "admin summary");
+    const seededParents = (scaleSummary.data.users as { role: string }[]).filter((user) => user.role === "parent").length;
+    const seededPros = (scaleSummary.data.users as { role: string }[]).filter((user) => user.role === "sitter").length;
+    assert(seededParents >= 120, `seeded members ${seededParents}`);
+    assert(seededPros >= 50, `seeded pros ${seededPros}`);
+    const diegoGap = await call("/api/sitters/usr_diego", { token: chris });
+    assert(diegoGap.data.priceGap === true, "diego shows a price-gap flag");
+    assert(!JSON.stringify(diegoGap.data).toLowerCase().includes("what others paid"), "price gap hides other amounts");
+    const helenAttrs = await call("/api/sitters/usr_helen", { token: chris });
+    assert(helenAttrs.data.sitter.careOnly !== true, "helen is a trade pro");
+    assert(helenAttrs.data.sitter.cpr === false && helenAttrs.data.sitter.firstAid === false && helenAttrs.data.sitter.transportation === false, "trade pros hide babysitter attributes");
+    const sarahAttrs = await call("/api/sitters/usr_sarah", { token: chris });
+    assert(sarahAttrs.data.sitter.careOnly === true && sarahAttrs.data.sitter.cpr === true, "babysitter attributes stay on babysitters");
+    const sentiment = await call("/api/vouches", {
+      token: chris,
+      body: { clubId: "club_east", providerId: "usr_diego", body: "Still the lawn person I trust.", priceSentiment: "fair" },
+    });
+    assert(sentiment.status === 201, `vouch sentiment ${sentiment.status} ${sentiment.data.error ?? ""}`);
+    const diegoTrust = await call("/api/sitters/usr_diego", { token: chris });
+    assert(
+      (diegoTrust.data.trust.vouches ?? []).some((vouch: { priceSentiment?: string }) => vouch.priceSentiment === "fair"),
+      "vouch stores Fair sentiment",
+    );
+    const badSentiment = await call("/api/vouches", {
+      token: chris,
+      body: { clubId: "club_east", providerId: "usr_diego", body: "Nope", priceSentiment: "cheap" },
+    });
+    assert(badSentiment.status === 400, "unknown sentiment is rejected");
+    const post = await call("/api/clubs/club_east/posts/post_unread_east", { token: chris });
+    assert(post.status === 200 && String(post.data.post.body).includes("painter"), "post detail opens");
+    const postReply = await call("/api/clubs/club_east/posts/post_unread_east/comments", { token: chris, body: { body: "I can share a painter." } });
+    assert(postReply.status === 201, `post reply ${postReply.status} ${postReply.data.error ?? ""}`);
+    const history = await call("/api/home-history", { token: chris });
+    assert(history.status === 200 && history.data.items.some((item: { kind: string; permitNumber?: string }) => item.kind === "permit" && item.permitNumber), "home history keeps permits private to the owner");
+    const historyFeed = await call("/api/home", { token: chris });
+    assert(!JSON.stringify(historyFeed.data.feed).includes("OC-2024-1182"), "permits stay out of the circle feed");
+    const notes = await call("/api/notifications", { token: chris });
+    assert(notes.status === 200 && Array.isArray(notes.data.items), "notification center loads");
+    const recent = await call("/api/search?scope=in&category=all&sort=recent", { token: chris });
+    assert(recent.status === 200 && recent.data.sitters.length > 0, "recently active sort returns pros");
+    const lawnPros = await call("/api/search?scope=in&category=lawn", { token: chris });
+    const lawnIds = (lawnPros.data.sitters as { id: string }[]).map((sitter) => sitter.id).slice(0, 2);
+    assert(lawnIds.length === 2, "two lawn pros for a multi-pro quote");
+    const multiQuote = await call("/api/quote-requests", {
+      token: chris,
+      body: { description: "Need two quotes on the side yard.", category: "lawn", providerIds: lawnIds },
+    });
+    assert(multiQuote.status === 201, `multi-pro quote ${multiQuote.status} ${multiQuote.data.error ?? ""}`);
+    const scaledSearch = await call("/api/search?scope=in&category=all", { token: chris });
+    const scaledOut = await call("/api/search?scope=out&category=all", { token: chris });
+    assert(scaledSearch.data.sitters.length + scaledOut.data.sitters.length >= 45, "seed has about 50 pros");
     const helenTrade = await call("/api/me", { token: helenLogin });
     assert(helenTrade.data.user.careOnly !== true && helenTrade.data.user.companyName === "Hayes Plumbing", "a plumber keeps the company");
     await assertProDemo();

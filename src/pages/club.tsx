@@ -27,6 +27,9 @@ import { ShareToCircles } from "../share";
 import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
 import { AreaBadge, Avatar, ErrorNote, ScoreLine, StatusPill, TopProBadge, messageOf, useTitle } from "../ui";
+import { askCategories } from "../../shared/ask";
+import { priceSentimentLabel } from "../../shared/vouch";
+import { RoleBadge } from "../role-badge";
 
 type ProCard = {
   id: string;
@@ -43,7 +46,9 @@ type ProCard = {
   areaLine?: string | null;
   coverage?: "in" | "out" | "unknown";
   sharedFrom?: string | null;
-  vouches?: { name: string; body: string; mine?: boolean }[];
+  vouches?: { name: string; body: string; mine?: boolean; priceSentiment?: string | null }[];
+  priceGap?: boolean;
+  lastActiveAt?: string | null;
   stillVouch?: StillVouch | null;
   flaggedByMe?: boolean;
   flags?: { name: string; note: string }[];
@@ -375,6 +380,7 @@ export function ClubHome() {
   const [circles, setCircles] = useState<{ id: string; name: string; area?: string | null; city?: string | null }[]>([]);
   const [body, setBody] = useState("");
   const [askService, setAskService] = useState("");
+  const [proSort, setProSort] = useState<"default" | "recent">("default");
   const [trade, setTrade] = useState("All");
   const [specialty, setSpecialty] = useState("");
   const [proQuery, setProQuery] = useState("");
@@ -458,6 +464,7 @@ export function ClubHome() {
       <header className="page-head circle-head" style={{ borderTopColor: headingTone.stroke }} data-testid="club-head" data-color={circleColorKey(data.club.id, data.club.color)}>
         <Link className="back" to="/home">Home</Link>
         <p className="kicker">{data.club.categoryName}</p>
+        <RoleBadge role={user.role} />
         <div className="circle-area-row">
           <AreaBadge area={circleAreaLabel(data.club.area, data.club.city)} />
         </div>
@@ -517,9 +524,9 @@ export function ClubHome() {
       {parent && !privateClub ? (
         <div className="action-grid">
           <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>
-          <Link to="/book">Book someone</Link>
+          <button type="button" onClick={() => document.getElementById("post-body")?.focus()}>Ask the circle</button>
+          <button type="button" onClick={() => document.getElementById("book-or-quote")?.scrollIntoView({ behavior: "smooth" })}>Book or request a quote</button>
           <Link to={`/clubs/${id}/schedule`}>Circle schedule</Link>
-          <button type="button" onClick={() => document.getElementById("post-body")?.focus()}>Ask my circle</button>
           {showRoster ? (
             <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
           ) : (
@@ -529,8 +536,7 @@ export function ClubHome() {
       ) : parent && privateClub ? (
         <div className="action-grid">
           {data.isAdmin && <Link className="action-primary" to={`/clubs/${id}/invite`} data-testid="invite-to-circle-cta">Invite someone to my circle</Link>}
-          <Link to="/book">Book a pro</Link>
-          {canInvitePro && <button type="button" onClick={() => setInviteOpen(true)}>Invite a pro</button>}
+          <button type="button" onClick={() => document.getElementById("book-or-quote")?.scrollIntoView({ behavior: "smooth" })}>Book or request a quote</button>
           {showRoster && (
             <button type="button" data-testid="members-button" onClick={jumpToMembers}>Members ({data.members.length})</button>
           )}
@@ -544,27 +550,27 @@ export function ClubHome() {
       {data.isAdmin && <CircleAreaForm id={id} area={circleAreaLabel(data.club.area, data.club.city) ?? ""} onSaved={load} />}
       {parent && !privateClub && (
         <section className="card" style={{ padding: 16 }} data-testid="circle-shoutouts">
-          <h2>Ask my circle</h2>
-          <p className="muted small" style={{ margin: "6px 0 12px" }}>Only the people in {data.club.name} can see this. Ask for a pro the way you would in the group chat.</p>
+          <h2>Ask the circle</h2>
+          <p className="muted small" style={{ margin: "6px 0 12px" }}>Advice and recommendations from {data.club.name}. Only members can see this.</p>
           <form className="stack" onSubmit={post} data-testid="ask-circle">
+            <h3>Category</h3>
+            <div className="chips scroll" data-testid="ask-category">
+              {askCategories().map((item) => (
+                <button key={item.slug} type="button" className={askService === item.slug ? "chip on" : "chip"} onClick={() => setAskService(askService === item.slug ? "" : item.slug)}>
+                  {item.name}
+                </button>
+              ))}
+            </div>
             <label className="field">
-              <span>What service do you need?</span>
-              <select value={askService} onChange={(event) => setAskService(event.target.value)} data-testid="ask-category">
-                <option value="">Pick a service (optional)</option>
-                {byName(catalog).map((item) => (
-                  <option key={item.slug} value={item.slug}>{item.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Ask my circle for a pro</span>
+              <span>Ask the circle</span>
               <textarea id="post-body" value={body} onChange={(event) => setBody(event.target.value)} placeholder="Anyone have a great pool guy?" required />
             </label>
-            <button className="btn btn-primary">Ask my circle</button>
+            <button className="btn btn-primary">Ask the circle</button>
           </form>
-          <div className="feed" style={{ marginTop: 16 }}>
+          <h3 style={{ marginTop: 16 }}>Circle posts</h3>
+          <div className="feed" style={{ marginTop: 8 }}>
             {data.posts.map((postItem) => (
-              <article key={postItem.id} className="post">
+              <Link key={postItem.id} className="post feed-post" to={`/clubs/${id}/posts/${postItem.id}`} data-testid="circle-post">
                 <div className="row">
                   <Avatar name={postItem.author.name} src={postItem.author.photoUrl} size={36} />
                   <strong>{postItem.author.name}</strong>
@@ -573,14 +579,11 @@ export function ClubHome() {
                 <p>{postItem.body}</p>
                 {(postItem.recommendations ?? []).map((rec) => (
                   <p key={rec.id} className="notice" data-testid="recommendation">
-                    {rec.by} recommends {rec.providerId ? <Link to={`/sitters/${rec.providerId}`}>{rec.name}</Link> : rec.name}
+                    {rec.by} recommends {rec.name}
                     {rec.phone ? ` · ${rec.phone}` : ""}
                   </p>
                 ))}
-                {postItem.kind === "ask" && (
-                  <RecommendPro clubId={id} postId={postItem.id} pros={data.providers.map((pro) => ({ id: pro.id, name: pro.name }))} onDone={load} />
-                )}
-              </article>
+              </Link>
             ))}
             {data.posts.length === 0 && <p className="muted">Be the first to shout out someone you trust.</p>}
           </div>
@@ -589,16 +592,24 @@ export function ClubHome() {
       {parent && (!privateClub || data.isAdmin) && (
         <MemberNotes clubId={id} pros={data.providers.map((pro) => ({ id: pro.id, name: pro.name }))} />
       )}
-      {parent && data.providers.some((pro) => !pro.careOnly) && (
-        <QuoteRequest clubId={id} pros={data.providers.filter((pro) => !pro.careOnly).map((pro) => ({ id: pro.id, name: pro.name }))} />
-      )}
+      <section className="stack" id="book-or-quote">
+        <h2>Book or request a quote</h2>
+        <p className="muted small">Book a time, or ask 2–3 trusted pros for a quote.</p>
+        {parent && <Link className="btn btn-clay" to="/book">Book a pro</Link>}
+        {parent && data.providers.some((pro) => !pro.careOnly) && (
+          <QuoteRequest clubId={id} pros={data.providers.filter((pro) => !pro.careOnly).map((pro) => ({ id: pro.id, name: pro.name }))} />
+        )}
+      </section>
       {user.role !== "sitter" && <>
       <div className="spread">
         <h2>Trusted pros</h2>
         <span className="row">
           {canInvitePro && <button className="btn btn-clay" type="button" onClick={() => setInviteOpen(true)}>Invite a pro</button>}
-          {!privateClub && <Link to={`/clubs/${id}/board`}>Job board</Link>}
         </span>
+      </div>
+      <div className="chips" data-testid="pro-sort">
+        <button type="button" className={proSort === "default" ? "chip on" : "chip"} onClick={() => setProSort("default")}>Default</button>
+        <button type="button" className={proSort === "recent" ? "chip on" : "chip"} onClick={() => setProSort("recent")} data-testid="sort-recent">Recently active <span className="preview-label">Preview</span></button>
       </div>
       {data.providers.length > 0 && (
         <label className="field">
@@ -636,7 +647,7 @@ export function ClubHome() {
           const needle = proQuery.trim().toLowerCase();
           const haystack = `${pro.name} ${pro.companyName ?? ""} ${(pro.services ?? []).flatMap((service) => [service.name, ...(service.subServices ?? [])]).join(" ")}`.toLowerCase();
           return tradeOk && specialtyOk && (!needle || haystack.includes(needle));
-        }).map((sitter) => {
+        }).sort((a, b) => proSort === "recent" ? String(b.lastActiveAt || "").localeCompare(String(a.lastActiveAt || "")) : 0).map((sitter) => {
           const tone = ratingTier(sitter);
           return (
           <article key={sitter.id} className="card stack" style={{ padding: 14, borderLeftWidth: 4, borderLeftColor: tone.color }}>
@@ -644,7 +655,9 @@ export function ClubHome() {
               <Avatar name={sitter.name} src={sitter.photoUrl} ring={tone.color} />
               <span>
                 <strong>{sitter.name}</strong>
+                <RoleBadge role="sitter" />
                 {sitter.topPro && <TopProBadge />}
+                {sitter.priceGap && <span className="pill pill-warn" data-testid="price-gap">Price gap flagged</span>}
                 {sitter.companyName && <span className="company-name small" style={{ display: "block" }}>{sitter.companyName}</span>}
                 <span className="muted small" style={{ display: "block" }}><PriceTag person={sitter} unit={sitter.services?.length === 1 ? sitter.services[0].rateLabel : "hour"} /></span>
                 {(sitter.services ?? []).length > 0 && <span className="small" style={{ display: "block" }}>{sitter.services?.map((service) => service.name).join(" · ")}</span>}
@@ -677,7 +690,7 @@ export function ClubHome() {
               />
             )}
             {(sitter.vouches ?? []).slice(0, 2).map((vouch) => (
-              <p key={vouch.name + vouch.body} className="notice">{vouch.mine ? "Your vouch" : `Vouched by ${vouch.name}`} — {vouch.body}</p>
+              <p key={vouch.name + vouch.body} className="notice">{vouch.mine ? "Your vouch" : `Vouched by ${vouch.name}`} — {vouch.body}{vouch.priceSentiment ? ` · ${priceSentimentLabel(vouch.priceSentiment)}` : ""}</p>
             ))}
             {(sitter.flags ?? []).map((flag) => (
               <p key={flag.name + flag.note} className="notice" data-testid="pro-flag">Flagged by {flag.name} — {flag.note}</p>
@@ -777,7 +790,7 @@ export function ClubHome() {
             <div className="row">
               <Avatar name={member.name} src={member.photoUrl} size={36} />
               <span>
-                {member.name}{member.isAdmin ? " · admin" : ""}{" "}
+                {member.name}{member.isAdmin ? " · admin" : ""} <RoleBadge role="parent" />{" "}
                 {member.profileHidden && (
                   <span className="pill pill-neutral" style={{ marginLeft: 6 }} data-testid="profile-hidden-badge">{data.isAdmin && member.id !== user.id ? "Profile hidden" : "Hidden"}</span>
                 )}
@@ -799,7 +812,7 @@ export function ClubHome() {
   );
 }
 
-function RecommendPro({ clubId, postId, pros, onDone }: { clubId: string; postId: string; pros: { id: string; name: string }[]; onDone: () => void }) {
+export function RecommendPro({ clubId, postId, pros, onDone }: { clubId: string; postId: string; pros: { id: string; name: string }[]; onDone: () => void }) {
   const [mode, setMode] = useState<"pick" | "new" | null>(null);
   const [providerId, setProviderId] = useState(pros[0]?.id ?? "");
   const [name, setName] = useState("");
@@ -829,6 +842,7 @@ function RecommendPro({ clubId, postId, pros, onDone }: { clubId: string; postId
   return (
     <div className="stack" data-testid="recommend-pro">
       {mode === null && <button className="btn btn-ghost" type="button" onClick={() => setMode(pros.length ? "pick" : "new")}>Recommend a pro</button>}
+      {pros.length === 0 && <p className="muted small">No matching pro is in this circle yet. You can still share a name and phone.</p>}
       {mode && (
         <form className="stack" onSubmit={send}>
           <div className="seg">

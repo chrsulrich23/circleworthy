@@ -74,10 +74,10 @@ export function QuoteRequest({
   return (
     <section className="card stack" style={{ padding: 16 }} data-testid="quote-request">
       <div className="spread">
-        <h2>Request a quote</h2>
+        <h2>Request a quote <span className="preview-label">Preview · ask 2–3 pros</span></h2>
         <button className="btn btn-ghost" type="button" onClick={() => setOpen((value) => !value)}>{open ? "Hide" : "Start"}</button>
       </div>
-      <p className="muted small">Ask 1 to 3 pros you already trust. It is not sent to anyone else.</p>
+      <p className="muted small">One tap can send this to 2–3 pros you already trust. It is not sent to anyone else.</p>
       {open && (
         <form className="stack" onSubmit={submit}>
           <label className="field">

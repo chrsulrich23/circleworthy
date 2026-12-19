@@ -605,8 +605,43 @@ export function migrate() {
       FOREIGN KEY (user_id) REFERENCES users(id),
       FOREIGN KEY (club_id) REFERENCES clubs(id)
     );
+    CREATE TABLE IF NOT EXISTS post_comments (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      author_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (post_id) REFERENCES posts(id),
+      FOREIGN KEY (author_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS home_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT,
+      kind TEXT NOT NULL DEFAULT 'note',
+      permit_number TEXT,
+      permit_type TEXT,
+      happened_on TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS job_wraps (
+      id TEXT PRIMARY KEY,
+      booking_id TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      completed INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (booking_id) REFERENCES bookings(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_home_history_user ON home_history(user_id, created_at);
   `);
   ensureColumn("vouches", "verified_at", "TEXT");
+  ensureColumn("vouches", "price_sentiment", "TEXT");
+  ensureColumn("activity", "read_at", "TEXT");
+  ensureColumn("users", "last_active_at", "TEXT");
 }
 
 /** Deletes every application row so seed() can rebuild the known demo. Schema stays. */

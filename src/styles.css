@@ -2048,3 +2048,82 @@ button.morning-stat { cursor: pointer; }
 @media (max-width: 420px) {
   .morning-stat span { font-size: 0.7rem; }
 }
+
+.header-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.app-brand { justify-content: space-between; }
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+.role-badge-member { background: #EAF1F3; color: #15343D; }
+.role-badge-pro { background: #FEF3C7; color: #9A3412; }
+.role-badge-admin { background: #ECFDF5; color: #059669; }
+.notify-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: #15343D;
+  text-decoration: none;
+}
+.notify-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #B91C1C;
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 750;
+  display: grid;
+  place-items: center;
+}
+.notice-alert {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-decoration: none;
+  color: inherit;
+  border: 1px solid var(--line);
+}
+.notice-alert.unread { box-shadow: inset 4px 0 0 currentColor; }
+.notice-trust { background: #ECFDF5; color: #065F46; }
+.notice-ask { background: #FEF3C7; color: #9A3412; }
+.notice-job { background: #EAF1F3; color: #15343D; }
+.notice-info { background: #F8FAFC; color: #15343D; }
+.coming-up {
+  padding: 14px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, #15343D, #1F4E5A);
+  color: #fff;
+}
+.coming-up h2, .coming-up .muted, .coming-up a { color: #fff; }
+.coming-up-card { background: rgba(255,255,255,0.1); border-color: transparent; }
+.overlap-count { font-size: 0.68rem; font-weight: 800; text-align: center; line-height: 1.1; }
+.overlap-node { width: 58px; height: 58px; }
+.preview-label {
+  display: inline-flex;
+  margin-left: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #5C6E75;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.sentiment-pick { display: flex; gap: 8px; flex-wrap: wrap; }
+.feed-post { text-decoration: none; color: inherit; }
+.home-book { margin-top: 8px; }
+.pill-warn { background: #FEE2E2; color: #B91C1C; }

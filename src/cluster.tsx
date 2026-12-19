@@ -28,6 +28,7 @@ export type ClusterCircle = {
 export type ClusterOverlap = {
   clubs: [string, string];
   pros: ClusterPro[];
+  members?: { id: string; name: string }[];
 };
 
 type Box = { cx: number; cy: number; d: number; nx: number; ny: number };
@@ -256,11 +257,54 @@ export function circleSizeScale(circle: Pick<ClusterCircle, "memberCount">) {
   return SIZE_MIN_SCALE + (SIZE_MAX_SCALE - SIZE_MIN_SCALE) * t;
 }
 
+function sharedCount(overlap: ClusterOverlap) {
+  return overlap.pros.length + (overlap.members?.length ?? 0);
+}
+
+function placeOverlapNodes(
+  overlaps: ClusterOverlap[],
+  byId: Map<string, Placed>,
+) {
+  const nodes = overlaps.flatMap((overlap) => {
+    const left = byId.get(overlap.clubs[0])?.box;
+    const right = byId.get(overlap.clubs[1])?.box;
+    if (!left || !right) return [];
+    return [{
+      key: overlap.clubs.join("|"),
+      overlap,
+      x: (left.cx + right.cx) / 2,
+      y: (left.cy + right.cy) / 2,
+    }];
+  });
+  const minDist = 66;
+  for (let step = 0; step < 24; step += 1) {
+    for (let i = 0; i < nodes.length; i += 1) {
+      for (let j = i + 1; j < nodes.length; j += 1) {
+        let dx = nodes[j].x - nodes[i].x;
+        let dy = nodes[j].y - nodes[i].y;
+        let dist = Math.hypot(dx, dy);
+        if (dist >= minDist) continue;
+        if (dist < 0.5) {
+          dx = 1;
+          dy = i % 2 === 0 ? -1 : 1;
+          dist = Math.hypot(dx, dy);
+        }
+        const push = (minDist - dist) / 2;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        nodes[i].x -= nx * push;
+        nodes[i].y -= ny * push;
+        nodes[j].x += nx * push;
+        nodes[j].y += ny * push;
+      }
+    }
+  }
+  return nodes;
+}
+
 function sharedLine(overlap: ClusterOverlap) {
-  const names = overlap.pros.map((pro) => pro.name.split(" ")[0]).slice(0, 3);
-  const extra = overlap.pros.length - names.length;
-  const count = `${overlap.pros.length} shared ${overlap.pros.length === 1 ? "pro" : "pros"}`;
-  return `${count} · ${names.join(", ")}${extra > 0 ? ` +${extra}` : ""}`;
+  const count = sharedCount(overlap);
+  return `${count} shared`;
 }
 
 function useFineHover() {
@@ -349,7 +393,7 @@ export function CircleCluster({
   const visibleOverlaps = directOpen
     ? []
     : overlaps
-        .filter((overlap) => byId.has(overlap.clubs[0]) && byId.has(overlap.clubs[1]) && overlap.pros.length > 0)
+        .filter((overlap) => byId.has(overlap.clubs[0]) && byId.has(overlap.clubs[1]) && sharedCount(overlap) > 0)
         .slice(0, 6);
   const open = visibleOverlaps.find((overlap) => overlap.clubs.join("|") === openKey) ?? null;
   const previewId = directOpen ? null : pinnedId ?? (tapMode ? null : hoverId);
@@ -486,34 +530,18 @@ export function CircleCluster({
             </span>
           );
         })}
-        {visibleOverlaps.map((overlap) => {
-          const left = byId.get(overlap.clubs[0])?.box;
-          const right = byId.get(overlap.clubs[1])?.box;
-          if (!left || !right) return null;
-          const key = overlap.clubs.join("|");
-          const midX = (left.cx + right.cx) / 2;
-          const midY = (left.cy + right.cy) / 2;
-          const gx = placed.rings.reduce((sum, ring) => sum + ring.cx, 0) / placed.rings.length;
-          const gy = placed.rings.reduce((sum, ring) => sum + ring.cy, 0) / placed.rings.length;
-          const dx = gx - midX;
-          const dy = gy - midY;
-          const span = Math.hypot(dx, dy) || 1;
-          const slide = Math.min(shown.length <= 3 ? 28 : 14, span);
-          return (
+        {placeOverlapNodes(visibleOverlaps, byId).map((node) => (
             <button
-              key={key}
+              key={node.key}
               type="button"
-              className={openKey === key ? "overlap-node on" : "overlap-node"}
-              style={{ left: midX + (dx / span) * slide, top: midY + (dy / span) * slide }}
-              aria-label={sharedLine(overlap)}
-              onClick={() => toggleOverlap(key)}
+              className={openKey === node.key ? "overlap-node on" : "overlap-node"}
+              style={{ left: node.x, top: node.y }}
+              aria-label={sharedLine(node.overlap)}
+              onClick={() => toggleOverlap(node.key)}
             >
-              {overlap.pros.slice(0, 2).map((pro) => (
-                <span key={pro.id} className="overlap-face">{initials(pro.name)}</span>
-              ))}
+              <span className="overlap-count">{sharedCount(node.overlap)} shared</span>
             </button>
-          );
-        })}
+        ))}
         {canCreate && placed.plus && (
           <Link
             className="ring ring-new"
@@ -557,7 +585,17 @@ export function CircleCluster({
           )}
           {open && !preview && (
             <div className="overlap-panel" data-testid="overlap-panel" onMouseEnter={clearLeave} onMouseLeave={scheduleLeave}>
+              <h3>
+                {byId.get(open.clubs[0])?.circle.name} and {byId.get(open.clubs[1])?.circle.name}
+              </h3>
+              <h3>Shared pros</h3>
               {open.pros.map((pro) => <ProLine key={pro.id} pro={pro} />)}
+              {open.pros.length === 0 && <p className="muted">No shared pros in this overlap.</p>}
+              <h3>Shared members</h3>
+              {(open.members ?? []).map((member) => (
+                <p key={member.id} className="preview-pro" data-testid="overlap-member">{member.name}</p>
+              ))}
+              {(open.members ?? []).length === 0 && <p className="muted">No shared members listed for this overlap.</p>}
             </div>
           )}
         </div>
@@ -589,13 +627,9 @@ export function CircleCluster({
                 aria-label={sharedLine(overlap)}
                 onClick={() => toggleOverlap(key)}
               >
-                <span className="overlap-faces" aria-hidden="true">
-                  {overlap.pros.slice(0, 3).map((pro) => (
-                    <span key={pro.id} className="overlap-face">{initials(pro.name)}</span>
-                  ))}
-                </span>
+                <span className="overlap-count">{sharedCount(overlap)} shared</span>
                 <span className="overlap-text">
-                  {sharedLine(overlap)}
+                  Shared across these circles
                   <span className="overlap-names">
                     <span className="tone-dot" style={{ background: leftTone.stroke }} data-testid="pill-dot-left" />
                     <span>{ends.left.circle.name}</span>
@@ -604,28 +638,6 @@ export function CircleCluster({
                   </span>
                 </span>
               </button>
-            );
-          })}
-        </div>
-      )}
-      {shown.length > 0 && (
-        <div className="circle-links">
-          {shown.map((circle) => {
-            const tone = circleTone(circle.id, circle.color);
-            return (
-              <Link
-                key={circle.id}
-                className="circle-chip"
-                to={`/clubs/${circle.id}`}
-                data-testid="circle-chip"
-                data-circle={circle.id}
-                data-color={circleColorKey(circle.id, circle.color)}
-                style={{ borderColor: tone.stroke, background: tone.fill }}
-              >
-                <span className="tone-dot" style={{ background: tone.stroke }} />
-                {circle.name}
-                {circleAreaLabel(circle.area, circle.city) ? ` · ${circleAreaLabel(circle.area, circle.city)}` : ""}
-              </Link>
             );
           })}
         </div>

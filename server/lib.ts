@@ -401,6 +401,16 @@ export function userDto(user: UserRow, level: "card" | "self" | "contact") {
 }
 
 function applyCarePrivacy<T extends Record<string, unknown>>(user: UserRow, card: T): T {
+  if (user.role === "sitter" && !providerIsCareOnly(user.id)) {
+    return {
+      ...card,
+      cpr: false,
+      firstAid: false,
+      transportation: false,
+      pets: false,
+      maxKids: null,
+    };
+  }
   if (user.role !== "sitter" || !providerIsCareOnly(user.id)) return card;
   const mode = normalizePricingMode(user.pricing_mode) === "estimate" ? "hourly" : normalizePricingMode(user.pricing_mode);
   return {
@@ -592,7 +602,7 @@ export function sharedClubIds(parentId: string, providerId: string) {
 }
 
 export function notify(userId: string, message: string, href?: string | null) {
-  run("INSERT INTO activity (id, user_id, message, href, created_at) VALUES (?, ?, ?, ?, ?)", [
+  run("INSERT INTO activity (id, user_id, message, href, created_at, read_at) VALUES (?, ?, ?, ?, ?, NULL)", [
     uid("act"),
     userId,
     message,
@@ -716,8 +726,8 @@ export function trustFor(providerId: string, viewerId: string) {
      ORDER BY u.name`,
     [viewerId, viewerId, providerId, viewerId],
   );
-  const vouches = all<{ id: string; body: string; name: string; club: string }>(
-    `SELECT v.id, v.body, CASE WHEN (v.voucher_id = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = v.club_id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL((SELECT hc.hide_members FROM clubs hc WHERE hc.id = v.club_id), 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = v.club_id AND hm.user_id = v.voucher_id), 0) = 0)) THEN u.name ELSE 'A circle member' END AS name, c.name AS club
+  const vouches = all<{ id: string; body: string; name: string; club: string; price_sentiment: string | null }>(
+    `SELECT v.id, v.body, v.price_sentiment, CASE WHEN (v.voucher_id = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = v.club_id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL((SELECT hc.hide_members FROM clubs hc WHERE hc.id = v.club_id), 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = v.club_id AND hm.user_id = v.voucher_id), 0) = 0)) THEN u.name ELSE 'A circle member' END AS name, c.name AS club
      FROM vouches v
      JOIN users u ON u.id = v.voucher_id
      JOIN clubs c ON c.id = v.club_id
@@ -726,8 +736,56 @@ export function trustFor(providerId: string, viewerId: string) {
        AND IFNULL(c.kind, 'friends') = 'friends'
      ORDER BY v.created_at DESC`,
     [viewerId, viewerId, providerId, viewerId],
-  );
+  ).map((row) => ({
+    id: row.id,
+    body: row.body,
+    name: row.name,
+    club: row.club,
+    priceSentiment: row.price_sentiment,
+  }));
   return { friendsUsed, vouches };
+}
+
+/** Flag a significant charge gap for the same service without returning any amounts. */
+export function priceGapFlag(providerId: string, viewerId: string) {
+  const rows = all<{ category: string | null; parent_id: string; total_cents: number }>(
+    `SELECT b.category, b.parent_id, b.total_cents
+     FROM bookings b
+     WHERE b.provider_id = ?
+       AND b.status IN ('paid', 'reviewed', 'completed')
+       AND b.total_cents > 0
+       AND b.parent_id IN (
+         SELECT cm2.user_id FROM club_members cm
+         JOIN club_members cm2 ON cm2.club_id = cm.club_id
+         WHERE cm.user_id = ?
+       )`,
+    [providerId, viewerId],
+  );
+  const byCategory = new Map<string, Map<string, number[]>>();
+  for (const row of rows) {
+    const category = row.category || "service";
+    const members = byCategory.get(category) ?? new Map<string, number[]>();
+    const amounts = members.get(row.parent_id) ?? [];
+    amounts.push(row.total_cents);
+    members.set(row.parent_id, amounts);
+    byCategory.set(category, members);
+  }
+  for (const members of byCategory.values()) {
+    if (members.size < 2) continue;
+    const typical = [...members.values()].map((amounts) => amounts.reduce((sum, value) => sum + value, 0) / amounts.length);
+    const low = Math.min(...typical);
+    const high = Math.max(...typical);
+    if (low > 0 && high / low >= 1.6) return true;
+  }
+  return false;
+}
+
+export function touchActive(userId: string) {
+  run("UPDATE users SET last_active_at = ? WHERE id = ?", [now(), userId]);
+}
+
+export function lastActiveAt(userId: string) {
+  return get<{ last_active_at: string | null }>("SELECT last_active_at FROM users WHERE id = ?", [userId])?.last_active_at ?? null;
 }
 
 export function servicesOf(userId: string) {
@@ -989,6 +1047,10 @@ export function bookingDto(booking: BookingRow, user: UserRow, opts?: { reviews?
     stillVouch:
       access === "parent" && booking.provider_id && ["completed", "paid", "reviewed"].includes(booking.status)
         ? stillVouchState(user.id, booking.provider_id)
+        : null,
+    wrap:
+      access === "parent"
+        ? get<{ completed: number }>("SELECT completed FROM job_wraps WHERE booking_id = ?", [booking.id]) ?? null
         : null,
     access,
     createdAt: booking.created_at,
@@ -1484,17 +1546,20 @@ export function unreadCounts(userId: string, clubIds: string[]) {
   return counts;
 }
 
-export type CircleOverlap = {
-  clubs: [string, string];
-  pros: CircleProPreview[];
-};
-
 const SERVICE_NAME = `(SELECT sc.name FROM provider_services ps
   JOIN service_categories sc ON sc.slug = ps.category
   WHERE ps.user_id = u.id AND ps.active = 1
   ORDER BY sc.sort_order, sc.name LIMIT 1)`;
 
-/** Pros who sit in more than one of these circles. Names are pros, never other members. */
+export type CircleOverlapMember = { id: string; name: string };
+
+export type CircleOverlap = {
+  clubs: [string, string];
+  pros: CircleProPreview[];
+  members?: CircleOverlapMember[];
+};
+
+/** Pros and members who sit in more than one of these circles. */
 export function overlapsFor(clubs: { id: string }[]): CircleOverlap[] {
   if (clubs.length < 2) return [];
   const ids = clubs.map((club) => club.id);
@@ -1546,7 +1611,38 @@ export function overlapsFor(clubs: { id: string }[]): CircleOverlap[] {
       }
     }
   }
-  return [...pairs.values()].sort((a, b) => b.pros.length - a.pros.length || a.clubs[0].localeCompare(b.clubs[0]));
+  const memberRows = all<{ club_id: string; user_id: string; name: string; hide_members: number; hide_profile: number }>(
+    `SELECT cm.club_id, u.id AS user_id, u.name, IFNULL(c.hide_members, 0) AS hide_members, IFNULL(cm.hide_profile, 0) AS hide_profile
+     FROM club_members cm
+     JOIN users u ON u.id = cm.user_id
+     JOIN clubs c ON c.id = cm.club_id
+     WHERE cm.club_id IN (${marks}) AND u.role = 'parent' AND u.deleted_at IS NULL
+     ORDER BY u.name`,
+    ids,
+  );
+  const byMember = new Map<string, { name: string; clubs: string[]; hidden: boolean }>();
+  for (const row of memberRows) {
+    const entry = byMember.get(row.user_id) ?? { name: row.name, clubs: [], hidden: false };
+    if (!entry.clubs.includes(row.club_id)) entry.clubs.push(row.club_id);
+    if (row.hide_members === 1 || row.hide_profile === 1) entry.hidden = true;
+    byMember.set(row.user_id, entry);
+  }
+  for (const [id, entry] of byMember) {
+    if (entry.clubs.length < 2 || entry.hidden) continue;
+    for (let i = 0; i < entry.clubs.length; i += 1) {
+      for (let j = i + 1; j < entry.clubs.length; j += 1) {
+        const [a, b] = [entry.clubs[i], entry.clubs[j]].sort();
+        const key = `${a}|${b}`;
+        const pair = pairs.get(key) ?? { clubs: [a, b], pros: [], members: [] };
+        pair.members = pair.members ?? [];
+        if (!pair.members.some((member) => member.id === id)) pair.members.push({ id, name: entry.name });
+        pairs.set(key, pair);
+      }
+    }
+  }
+  return [...pairs.values()]
+    .filter((pair) => pair.pros.length > 0 || (pair.members ?? []).length > 0)
+    .sort((a, b) => b.pros.length + (b.members?.length ?? 0) - (a.pros.length + (a.members?.length ?? 0)) || a.clubs[0].localeCompare(b.clubs[0]));
 }
 
 export function prosForCircles(clubIds: string[]) {
@@ -1781,8 +1877,8 @@ export function viewerCircles(providerId: string, viewerId: string) {
 }
 
 export function circleFeed(userId: string) {
-  const posts = all<{ id: string; body: string; created_at: string; author: string; photo_url: string | null; circle: string; author_visible: number }>(
-    `SELECT p.id, p.body, p.created_at, u.name AS author, u.photo_url, c.name AS circle,
+  const posts = all<{ id: string; club_id: string; body: string; created_at: string; author: string; photo_url: string | null; circle: string; author_visible: number }>(
+    `SELECT p.id, p.club_id, p.body, p.created_at, u.name AS author, u.photo_url, c.name AS circle,
             CASE WHEN (p.author_id = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = p.club_id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL(c.hide_members, 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = p.club_id AND hm.user_id = p.author_id), 0) = 0)) THEN 1 ELSE 0 END AS author_visible
      FROM posts p
      JOIN clubs c ON c.id = p.club_id AND IFNULL(c.kind, 'friends') = 'friends'
@@ -1792,6 +1888,7 @@ export function circleFeed(userId: string) {
     [userId, userId, userId],
   ).map((row) => ({
     id: row.id,
+    clubId: row.club_id,
     kind: "post" as const,
     body: row.body,
     author: row.author_visible === 1 ? row.author : "A circle member",

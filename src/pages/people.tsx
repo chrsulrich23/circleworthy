@@ -14,7 +14,6 @@ import { DeleteAccount, ProviderDesk } from "./more";
 import { ServiceAreaForm } from "./area";
 import { ratingTier } from "../../shared/score";
 import { CheckInButton } from "../checkin";
-import { CircleCluster, type ClusterOverlap } from "../cluster";
 import { reachLine, ShareToCircles } from "../share";
 import { SpecialtyPicker, SpecialtyTags } from "../specialties";
 import { PhotoGrid } from "../gallery";
@@ -22,13 +21,18 @@ import { CircleCrop } from "../crop";
 import { resizePhoto } from "../photo";
 import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
-import { Avatar, ErrorNote, PrivacyPromise, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
+import { Avatar, ErrorNote, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
+import { RoleBadge } from "../role-badge";
+import { VouchForm } from "../vouch-form";
+import { priceSentimentLabel } from "../../shared/vouch";
 
 type SitterCard = User & {
   inMyClubs: boolean;
   clubs: { id: string; name: string; kind?: string; category?: string; sharedFrom?: string | null }[];
   otherCircleCount?: number;
   vouchedBy?: string | null;
+  priceGap?: boolean;
+  lastActiveAt?: string | null;
   stillVouch?: StillVouch | null;
   trust?: { friends: string[]; vouches: number };
   coverage?: "in" | "out" | "unknown";
@@ -57,6 +61,7 @@ export function SearchPage() {
   const [sitters, setSitters] = useState<SitterCard[]>([]);
   const [circles, setCircles] = useState<ClubSummary[]>([]);
   const [clubId, setClubId] = useState(params.get("club") || "");
+  const [sort, setSort] = useState(params.get("sort") === "recent" ? "recent" : "name");
   const [circleArea, setCircleArea] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,6 +87,7 @@ export function SearchPage() {
     if (minKids) query.set("minKids", minKids);
     if (date) query.set("date", date);
     if (clubId) query.set("clubId", clubId);
+    if (sort === "recent") query.set("sort", "recent");
     api<{ sitters: SitterCard[]; rateLabel?: string; area?: string | null }>(`/api/search?${query}`)
       .then((data) => {
         setSitters(data.sitters);
@@ -89,14 +95,13 @@ export function SearchPage() {
         setCircleArea(data.area ?? null);
       })
       .catch((err) => setError(messageOf(err)));
-  }, [scope, q, specialty, maxRate, minRating, cpr, firstAid, transport, pets, minKids, date, category, clubId, refresh]);
+  }, [scope, q, specialty, maxRate, minRating, cpr, firstAid, transport, pets, minKids, date, category, clubId, sort, refresh]);
 
   return (
     <div className="stack-lg">
       <header className="page-head">
         <div className="spread">
           <h1>Find a pro</h1>
-          <Link className="btn btn-clay" to="/book">Book</Link>
         </div>
         <p className="muted">People your circles already trust, or someone just outside them.</p>
         {circleArea && <p className="small muted" data-testid="search-circle-area">Showing pros for {circleArea}.</p>}
@@ -166,15 +171,23 @@ export function SearchPage() {
           </select>
         </label>
         <label className="field"><span>Available on</span><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        <label className="field"><span>Can watch at least</span><input inputMode="numeric" value={minKids} onChange={(event) => setMinKids(event.target.value)} placeholder="2" /></label>
-        <div className="checks">
-          <label className="check"><input type="checkbox" checked={cpr} onChange={(event) => setCpr(event.target.checked)} />CPR</label>
-          <label className="check"><input type="checkbox" checked={firstAid} onChange={(event) => setFirstAid(event.target.checked)} />First aid</label>
-          <label className="check"><input type="checkbox" checked={transport} onChange={(event) => setTransport(event.target.checked)} />Has a car</label>
-          <label className="check"><input type="checkbox" checked={pets} onChange={(event) => setPets(event.target.checked)} />OK with pets</label>
-        </div>
+        {category === "babysitting" && (
+          <>
+            <label className="field"><span>Can watch at least</span><input inputMode="numeric" value={minKids} onChange={(event) => setMinKids(event.target.value)} placeholder="2" /></label>
+            <div className="checks">
+              <label className="check"><input type="checkbox" checked={cpr} onChange={(event) => setCpr(event.target.checked)} />CPR</label>
+              <label className="check"><input type="checkbox" checked={firstAid} onChange={(event) => setFirstAid(event.target.checked)} />First aid</label>
+              <label className="check"><input type="checkbox" checked={transport} onChange={(event) => setTransport(event.target.checked)} />Has a car</label>
+              <label className="check"><input type="checkbox" checked={pets} onChange={(event) => setPets(event.target.checked)} />OK with pets</label>
+            </div>
+          </>
+        )}
       </div>
       </details>
+      <div className="chips" data-testid="search-sort">
+        <button type="button" className={sort === "name" ? "chip on" : "chip"} onClick={() => setSort("name")}>Name</button>
+        <button type="button" className={sort === "recent" ? "chip on" : "chip"} onClick={() => setSort("recent")} data-testid="sort-recent">Recently active <span className="preview-label">Preview</span></button>
+      </div>
       <p className="muted small">{sitters.length} {sitters.length === 1 ? "person" : "people"}</p>
       {user?.role === "parent" && !isCareCategory(category) && sitters.some((sitter) => sitter.inMyClubs && !sitter.careOnly) && (
         <QuoteRequest
@@ -192,7 +205,9 @@ export function SearchPage() {
             <Avatar name={sitter.name} src={sitter.photoUrl} ring={tone.color} />
             <span>
               <strong>{sitter.name}</strong>
+              <RoleBadge role="sitter" />
               {sitter.topPro && <TopProBadge />}
+              {sitter.priceGap && <span className="pill pill-warn" data-testid="price-gap">Price gap flagged</span>}
               {sitter.companyName && <span className="company-name small" style={{ display: "block" }}>{sitter.companyName}</span>}
               <ScoreLine score={sitter} />
               <span className="muted small" style={{ display: "block" }}>
@@ -254,7 +269,8 @@ type SitterPayload = {
   sharedClubs: { id: string; name: string; note?: string | null; sharedFrom?: string | null }[];
   otherCircleCount?: number;
   viewerClubs: { id: string; name: string; category?: string; kind?: string; isAdmin?: boolean; added: boolean }[];
-  trust?: { friendsUsed: { id: string; name: string }[]; vouches: { id: string; body: string; name: string; club: string }[] };
+  trust?: { friendsUsed: { id: string; name: string }[]; vouches: { id: string; body: string; name: string; club: string; priceSentiment?: string | null }[] };
+  priceGap?: boolean;
   stillVouch?: StillVouch | null;
   services?: { category: string; name: string; rateCents: number | null; rateLabel?: string; subServices?: string[]; profile?: Record<string, string | number | boolean> }[];
 };
@@ -404,13 +420,14 @@ export function SitterPage() {
       {sitter.coverage === "in" && <span className="pill pill-neutral">Serves your area</span>}
       {sitter.coverage === "out" && <p className="small muted">Outside their listed area</p>}
       <div className="checks">
-        {sitter.cpr && <span className="pill pill-neutral">CPR</span>}
-        {sitter.firstAid && <span className="pill pill-neutral">First aid</span>}
-        {sitter.transportation && <span className="pill pill-neutral">Has a car</span>}
-        {sitter.pets && <span className="pill pill-neutral">OK with pets</span>}
-        {sitter.maxKids && <span className="pill pill-neutral">Up to {sitter.maxKids} kids</span>}
+        {sitter.careOnly && sitter.cpr && <span className="pill pill-neutral">CPR</span>}
+        {sitter.careOnly && sitter.firstAid && <span className="pill pill-neutral">First aid</span>}
+        {sitter.careOnly && sitter.transportation && <span className="pill pill-neutral">Has a car</span>}
+        {sitter.careOnly && sitter.pets && <span className="pill pill-neutral">OK with pets</span>}
+        {sitter.careOnly && sitter.maxKids && <span className="pill pill-neutral">Up to {sitter.maxKids} kids</span>}
         <VerifyPill status={sitter.verificationStatus} />
       </div>
+      {data.priceGap && <p className="notice" data-testid="price-gap">Price gap flagged for this pro. Amounts stay private.</p>}
       {sitter.verificationStatus === "verified" && <p className="small muted">Verified by a circle admin.</p>}
       {(data.services ?? []).length > 0 && (
         <div className="checks">
@@ -437,20 +454,10 @@ export function SitterPage() {
         <p className="notice">Friends who already paid {sitter.name}: {data.trust?.friendsUsed.map((friend) => friend.name).join(", ")}.</p>
       )}
       {(data.trust?.vouches ?? []).map((vouch) => (
-        <p key={vouch.id} className="notice">Vouched by {vouch.name} · {vouch.club} — {vouch.body}</p>
+        <p key={vouch.id} className="notice">Vouched by {vouch.name} · {vouch.club} — {vouch.body}{vouch.priceSentiment ? ` · ${priceSentimentLabel(vouch.priceSentiment)}` : ""}</p>
       ))}
       {user?.role === "parent" && data.sharedClubs[0] && (
-        <form className="stack" onSubmit={async (event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const text = new FormData(form).get("vouch");
-          await api("/api/vouches", { body: { clubId: data.sharedClubs[0].id, providerId: sitter.id, body: String(text || "") } });
-          form.reset();
-          load();
-        }}>
-          <label className="field"><span>Vouch for {sitter.name}</span><textarea name="vouch" required placeholder="Why people in the circle can trust them." /></label>
-          <button className="btn btn-ghost" type="submit">Vouch</button>
-        </form>
+        <VouchForm clubId={data.sharedClubs[0].id} providerId={sitter.id} providerName={sitter.name} onDone={load} />
       )}
       {sitter.phone && <p><a href={`tel:${sitter.phone}`}>{sitter.phone}</a></p>}
       <p>{sitter.bio}</p>
@@ -600,14 +607,8 @@ export function ProfilePage() {
   const [flags, setFlags] = useState({ cpr: false, firstAid: false, transportation: false, pets: false, insured: false, freeEstimates: false });
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [circles, setCircles] = useState<{ clubs: ClubSummary[]; overlaps: ClusterOverlap[] } | null>(null);
   const [kid, setKid] = useState({ name: "", age: "", gender: "", allergies: "", medications: "", notes: "", bedtime: "" });
   const [cropFile, setCropFile] = useState<File | null>(null);
-  useEffect(() => {
-    api<{ clubs: ClubSummary[]; overlaps: ClusterOverlap[] }>("/api/clubs")
-      .then(setCircles)
-      .catch(() => setCircles(null));
-  }, []);
   useEffect(() => {
     if (!user) return;
     setForm({
@@ -758,6 +759,7 @@ export function ProfilePage() {
       <header className="page-head">
         <div className="spread">
           <h1>Your profile</h1>
+          <RoleBadge role={user.role} />
           <Link className="btn btn-ghost" to="/help">Help</Link>
         </div>
         {user.teenPro && <span className="pill pill-neutral">Parent-approved teen pro</span>}
@@ -857,17 +859,6 @@ export function ProfilePage() {
           </span>
         </div>
       ))}
-      {circles && (
-        <section className="stack" data-testid="profile-circles">
-          <h2>My circles</h2>
-          <CircleCluster
-            circles={circles.clubs}
-            overlaps={user.role === "sitter" ? [] : (circles.overlaps ?? [])}
-            canCreate={user.role !== "sitter"}
-            directOpen={user.role === "sitter"}
-          />
-        </section>
-      )}
       <form className="stack" onSubmit={save}>
         <label className="field"><span>Name</span><input value={form.name ?? ""} onChange={(event) => set("name", event.target.value)} /></label>
         <label className="field"><span>Phone</span><input value={form.phone ?? ""} onChange={(event) => set("phone", event.target.value)} /></label>
@@ -904,7 +895,7 @@ export function ProfilePage() {
             <label className="field"><span>Bio</span><textarea value={form.bio ?? ""} onChange={(event) => set("bio", event.target.value)} /></label>
             <div className="row">
               <label className="field"><span>Age</span><input value={form.age ?? ""} onChange={(event) => set("age", event.target.value)} /></label>
-              <label className="field"><span>Max kids</span><input value={form.maxKids ?? ""} onChange={(event) => set("maxKids", event.target.value)} /></label>
+              {user.careOnly && <label className="field"><span>Max kids</span><input value={form.maxKids ?? ""} onChange={(event) => set("maxKids", event.target.value)} /></label>}
             </div>
             <div className="stack" data-testid="pricing-editor">
               <span>How you charge</span>
@@ -932,12 +923,14 @@ export function ProfilePage() {
                 </>
               )}
             </div>
+            {user.careOnly && (
             <div className="checks">
               <label className="check"><input type="checkbox" checked={flags.cpr} onChange={(event) => setFlags({ ...flags, cpr: event.target.checked })} />CPR</label>
               <label className="check"><input type="checkbox" checked={flags.firstAid} onChange={(event) => setFlags({ ...flags, firstAid: event.target.checked })} />First aid</label>
               <label className="check"><input type="checkbox" checked={flags.transportation} onChange={(event) => setFlags({ ...flags, transportation: event.target.checked })} />Has a car</label>
-              <label className="check"><input type="checkbox" checked={flags.pets} onChange={(event) => setFlags({ ...flags, pets: event.target.checked })} />OK with pets</label>
+              <label className="check"><input type="checkbox" checked={flags.pets} onChange={(event) => setFlags({ ...flags, pets: event.target.checked })} />Good with pets</label>
             </div>
+            )}
             {!(user.minorPro || user.accountStatus === "pending_parent_consent") && (
               <>
                 {!user.careOnly && (
@@ -979,7 +972,6 @@ export function ProfilePage() {
           <ProviderDesk />
         </details>
       )}
-      <PrivacyPromise variant="compact" />
       <DeleteAccount />
       {user.role === "parent" && (
         <section className="stack">
@@ -1007,18 +999,17 @@ export function ProfilePage() {
           </form>
         </section>
       )}
-      {reviews.length > 0 && (
-        <section className="stack">
-          <h2>Reviews about you</h2>
-          {reviews.map((review) => (
-            <article key={review.id}>
-              <Stars value={review.stars} />
-              <p>{review.body}</p>
-              <p className="small muted">{review.authorName}</p>
-            </article>
-          ))}
-        </section>
-      )}
+      <section className="stack" data-testid="profile-reviews">
+        <h2>Reviews about you</h2>
+        {reviews.length === 0 && <p className="muted">No reviews yet. They show up here after a finished job.</p>}
+        {reviews.map((review) => (
+          <article key={review.id}>
+            <Stars value={review.stars} />
+            <p>{review.body}</p>
+            <p className="small muted">{review.authorName}</p>
+          </article>
+        ))}
+      </section>
       {config?.demoMode && (
         <details className="fold" data-testid="demo-seats">
           <summary>Try another demo seat</summary>

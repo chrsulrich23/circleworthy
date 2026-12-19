@@ -16,6 +16,11 @@ import { HelpPage, Walkthrough } from "./pages/tour";
 import { ServiceAreaPage } from "./pages/area";
 import { ResetDemoButton } from "./pro-demo";
 import { BrandLockup, NavIcon, Splash, type NavIconName } from "./ui";
+import { NotificationBell } from "./notify";
+import { RoleBadge } from "./role-badge";
+import { NotificationsPage } from "./pages/notifications";
+import { HistoryPage } from "./pages/history";
+import { PostPage } from "./pages/post";
 
 function ScrollTop() {
   const { pathname } = useLocation();
@@ -63,7 +68,7 @@ function Protected() {
         : [
             ["/home", "Home", "home"],
             ["/search", "Search", "search"],
-            ["/bookings", "Jobs", "jobs"],
+            ["/bookings", "Bookings", "jobs"],
             ["/inbox", "Inbox", "inbox"],
             ["/profile", "You", "profile"],
           ];
@@ -72,6 +77,10 @@ function Protected() {
       <nav className="tabbar" aria-label="Primary">
         <div className="brand-side">
           <BrandLockup size={36} tagline />
+          <div className="header-tools">
+            <RoleBadge role={user.role} />
+            <NotificationBell />
+          </div>
         </div>
         {items.map(([to, label, icon]) => (
           <NavLink key={to} to={to} className={({ isActive }) => (isActive ? "active" : undefined)}>
@@ -83,6 +92,10 @@ function Protected() {
       <div className="main-col">
         <header className="app-brand">
           <BrandLockup size={28} />
+          <div className="header-tools">
+            <RoleBadge role={user.role} />
+            <NotificationBell />
+          </div>
         </header>
         <main className="content">
           {config?.demoMode && (
@@ -143,6 +156,7 @@ export function App() {
           <Route path="/start" element={<StartPage />} />
           <Route path="/clubs/new" element={<CreateClub />} />
           <Route path="/clubs/:id" element={<ClubHome />} />
+          <Route path="/clubs/:id/posts/:postId" element={<PostPage />} />
           <Route path="/clubs/:id/board" element={<Board />} />
           <Route path="/clubs/:id/schedule" element={<Schedule />} />
           <Route path="/clubs/:id/invite" element={<InviteManage />} />
@@ -157,6 +171,8 @@ export function App() {
           <Route path="/inbox" element={<InboxPage />} />
           <Route path="/inbox/:id" element={<ThreadPage />} />
           <Route path="/earnings" element={<EarningsPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/history" element={<HistoryPage />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

@@ -16,6 +16,7 @@ import { brand } from "../shared/brand.ts";
 import { categoryBySlug, cleanSubServices } from "../shared/catalog.ts";
 import { normalizePricingMode, priceHeadline } from "../shared/price.ts";
 import { isCareCategory, isCareOnly } from "../shared/care.ts";
+import { askCategoryName, isAskCategory } from "../shared/ask.ts";
 import { isCircleColor } from "../shared/circle-color.ts";
 import { circleGroup, circleIsSocial } from "../shared/groups.ts";
 import { cleanSmsPhone } from "../shared/qr.ts";
@@ -77,6 +78,9 @@ import {
   servicesOf,
   specialtiesOf,
   trustFor,
+  priceGapFlag,
+  touchActive,
+  lastActiveAt,
   notifyClub,
   optionalText,
   circleFeed,
@@ -330,6 +334,7 @@ app.post("/api/auth/login", h((req, res) => {
   if (!user || user.deleted_at || !checkPassword(password, user.password_hash)) {
     throw new HttpError(401, "Email or password doesn't match.");
   }
+  touchActive(user.id);
   res.json(authBody(user));
 }));
 
@@ -653,16 +658,16 @@ app.patch("/api/me", requireAuth, h(async (req, res) => {
       }
       if (!careOnly && "estimateNote" in body) set("estimate_note", optionalText(body.estimateNote, 140) || null);
     }
-    if ("maxKids" in body) {
+    if (careOnly && "maxKids" in body) {
       const max = Number(body.maxKids);
       if (!Number.isInteger(max) || max < 1 || max > 8) throw new HttpError(400, "Max kids should be from 1 to 8.");
       set("max_kids", max);
     }
     const flag = (value: unknown) => (value === true || value === 1 || value === "1" ? 1 : 0);
-    if ("cpr" in body) set("cpr_certified", flag(body.cpr));
-    if ("firstAid" in body) set("first_aid", flag(body.firstAid));
-    if ("transportation" in body) set("own_transportation", flag(body.transportation));
-    if ("pets" in body) set("ok_with_pets", flag(body.pets));
+    if (careOnly && "cpr" in body) set("cpr_certified", flag(body.cpr));
+    if (careOnly && "firstAid" in body) set("first_aid", flag(body.firstAid));
+    if (careOnly && "transportation" in body) set("own_transportation", flag(body.transportation));
+    if (careOnly && "pets" in body) set("ok_with_pets", flag(body.pets));
     if (proIsMinor(user)) set("discoverable_outside_circles", 0);
     else if ("discoverableOutsideCircles" in body) {
       set("discoverable_outside_circles", body.discoverableOutsideCircles === true || body.discoverableOutsideCircles === 1 ? 1 : 0);
@@ -1003,9 +1008,12 @@ app.get("/api/home", requireAuth, (req, res) => {
           .map((row) => bookingDto(row, user))
           .filter((row) => row !== null)
       : [];
-  const activity = all<{ id: string; message: string; href: string | null; createdAt: string }>(
-    "SELECT id, message, href, created_at AS createdAt FROM activity WHERE user_id = ? ORDER BY created_at DESC LIMIT 12",
+  const activity = all<{ id: string; message: string; href: string | null; createdAt: string; readAt: string | null }>(
+    "SELECT id, message, href, created_at AS createdAt, read_at AS readAt FROM activity WHERE user_id = ? ORDER BY created_at DESC LIMIT 12",
     [user.id],
+  );
+  const unreadNotifications = Number(
+    get<{ n: number }>("SELECT COUNT(*) AS n FROM activity WHERE user_id = ? AND read_at IS NULL", [user.id])?.n ?? 0,
   );
   const clubs = clubsFor(user);
   res.json({
@@ -1016,6 +1024,7 @@ app.get("/api/home", requireAuth, (req, res) => {
     bookings,
     offerings,
     activity,
+    unreadNotifications,
     feed: user.role === "parent" ? circleFeed(user.id) : [],
     reach: user.role === "sitter" ? providerNetwork(user.id) : null,
     morning: user.role === "sitter" ? morningSummary(user.id) : null,
@@ -1300,7 +1309,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       });
   const providerSource = agents && club.parent_club_id ? loadClub(club.parent_club_id) : club;
   const recommendedBy = privateClub(providerSource.kind) ? providerSource.business_name || providerSource.name : null;
-  const vouchesByProvider = new Map<string, { name: string; body: string; mine: boolean }[]>();
+  const vouchesByProvider = new Map<string, { name: string; body: string; mine: boolean; priceSentiment?: string | null }[]>();
   const myVouches = new Set(
     all<{ provider_id: string }>("SELECT provider_id FROM vouches WHERE club_id = ? AND voucher_id = ?", [
       providerSource.id,
@@ -1308,8 +1317,8 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     ]).map((row) => row.provider_id),
   );
   if (!proViewer) {
-    for (const vouch of all<{ provider_id: string; voucher_id: string; body: string; name: string }>(
-      `SELECT v.provider_id, v.voucher_id, v.body, u.name
+    for (const vouch of all<{ provider_id: string; voucher_id: string; body: string; name: string; price_sentiment: string | null }>(
+      `SELECT v.provider_id, v.voucher_id, v.body, v.price_sentiment, u.name
        FROM vouches v JOIN users u ON u.id = v.voucher_id
        WHERE v.club_id = ?
        ORDER BY v.created_at DESC`,
@@ -1318,6 +1327,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       const list = vouchesByProvider.get(vouch.provider_id) ?? [];
       list.push({
         name: nameHidden(vouch.voucher_id) ? "A circle member" : vouch.name,
+        priceSentiment: vouch.price_sentiment,
         body: vouch.body,
         mine: vouch.voucher_id === user.id,
       });
@@ -1450,6 +1460,8 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     vouches: vouchesByProvider.get(row.id) ?? [],
     vouchedByMe: myVouches.has(row.id),
     stillVouch: parentViewer ? stillVouchState(user.id, row.id) : null,
+    priceGap: parentViewer ? priceGapFlag(row.id, user.id) : false,
+    lastActiveAt: lastActiveAt(row.id),
     flaggedByMe: myFlags.has(row.id),
     flags: adminViewer ? flagsByProvider.get(row.id) ?? [] : undefined,
     actions: proActions(parentViewer, managesPros, privateClub(providerSource.kind), myVouches.has(row.id)),
@@ -1524,7 +1536,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     body: row.body,
     kind: row.kind === "ask" ? "ask" : "note",
     category: row.category,
-    categoryName: row.category ? categoryBySlug(row.category)?.name ?? null : null,
+    categoryName: askCategoryName(row.category),
     createdAt: row.created_at,
     author: nameHidden(row.author_id)
       ? { id: null, name: "A circle member", photoUrl: null }
@@ -1816,7 +1828,7 @@ app.post("/api/clubs/:id/posts", requireAuth, h((req, res) => {
   const text = requiredText(payload.body, "Post", 2000);
   const kind = payload.kind === "ask" ? "ask" : "note";
   const category = kind === "ask" ? optionalText(payload.category, 40) || null : null;
-  if (category && !categoryBySlug(category)) throw new HttpError(400, "Pick a trade.");
+  if (category && !isAskCategory(category)) throw new HttpError(400, "Pick a trade.");
   const id = uid("post");
   run("INSERT INTO posts (id, club_id, author_id, body, kind, category, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [
     id,
@@ -1827,7 +1839,120 @@ app.post("/api/clubs/:id/posts", requireAuth, h((req, res) => {
     category,
     now(),
   ]);
-  notifyClub(club.id, `${user.name} posted in ${club.name}.`, `/clubs/${club.id}`, { except: user.id });
+  notifyClub(club.id, `${user.name} posted in ${club.name}.`, `/clubs/${club.id}/posts/${id}`, { except: user.id });
+  res.status(201).json({ id });
+}));
+
+app.get("/api/clubs/:id/posts/:postId", requireAuth, h((req, res) => {
+  const user = me(req);
+  const club = loadClub(req.params.id);
+  if (privateClub(club.kind)) throw new HttpError(403, "This circle doesn't have a member feed.");
+  if (!isMember(user.id, club.id) && user.role !== "admin") throw new HttpError(403, "Only members of this circle can open this post.");
+  if (user.role === "sitter") throw new HttpError(403, "Pros don't browse circle posts.");
+  const post = get<{
+    id: string;
+    body: string;
+    kind: string | null;
+    category: string | null;
+    created_at: string;
+    author_id: string;
+    name: string;
+    photo_url: string | null;
+  }>(
+    `SELECT p.id, p.body, p.kind, p.category, p.created_at, p.author_id, u.name, u.photo_url
+     FROM posts p JOIN users u ON u.id = p.author_id
+     WHERE p.id = ? AND p.club_id = ?`,
+    [req.params.postId, club.id],
+  );
+  if (!post) throw new HttpError(404, "That post isn't in this circle.");
+  const hideMembers = club.hide_members === 1;
+  const adminViewer = user.role === "admin" || isAdmin(user.id, club.id);
+  const hiddenProfiles = new Set(
+    all<{ user_id: string }>("SELECT user_id FROM club_members WHERE club_id = ? AND hide_profile = 1", [club.id]).map((row) => row.user_id),
+  );
+  const nameHidden = (memberId: string) =>
+    !adminViewer && memberId !== user.id && (hideMembers || hiddenProfiles.has(memberId));
+  const recommendations = all<{
+    id: string;
+    provider_id: string | null;
+    display_name: string | null;
+    phone: string | null;
+    photo_url: string | null;
+    author_id: string;
+    author_name: string;
+  }>(
+    `SELECT r.id, r.provider_id, r.display_name, r.phone, u.photo_url, r.author_id, a.name AS author_name
+     FROM post_recommendations r
+     JOIN users a ON a.id = r.author_id
+     LEFT JOIN users u ON u.id = r.provider_id
+     WHERE r.post_id = ?
+     ORDER BY r.created_at`,
+    [post.id],
+  ).map((row) => ({
+    id: row.id,
+    providerId: row.provider_id,
+    name: row.display_name || "A pro",
+    photoUrl: row.photo_url,
+    phone: row.phone,
+    by: nameHidden(row.author_id) ? "A circle member" : row.author_name,
+  }));
+  const comments = all<{ id: string; body: string; created_at: string; author_id: string; name: string; photo_url: string | null }>(
+    `SELECT c.id, c.body, c.created_at, c.author_id, u.name, u.photo_url
+     FROM post_comments c JOIN users u ON u.id = c.author_id
+     WHERE c.post_id = ? ORDER BY c.created_at`,
+    [post.id],
+  ).map((row) => ({
+    id: row.id,
+    body: row.body,
+    createdAt: row.created_at,
+    author: nameHidden(row.author_id)
+      ? { id: null, name: "A circle member", photoUrl: null }
+      : { id: row.author_id, name: row.name, photoUrl: row.photo_url },
+  }));
+  const providers = all<{ id: string; name: string; category: string | null }>(
+    `SELECT u.id, u.name, (
+        SELECT ps.category FROM provider_services ps WHERE ps.user_id = u.id AND ps.active = 1 ORDER BY ps.category LIMIT 1
+      ) AS category
+     FROM club_providers cp JOIN users u ON u.id = cp.provider_id WHERE cp.club_id = ? ORDER BY u.name`,
+    [club.id],
+  );
+  res.json({
+    club: { id: club.id, name: club.name },
+    post: {
+      id: post.id,
+      body: post.body,
+      kind: post.kind === "ask" ? "ask" : "note",
+      category: post.category,
+      categoryName: askCategoryName(post.category),
+      createdAt: post.created_at,
+      author: nameHidden(post.author_id)
+        ? { id: null, name: "A circle member", photoUrl: null }
+        : { id: post.author_id, name: post.name, photoUrl: post.photo_url },
+      recommendations,
+      comments,
+    },
+    providers,
+  });
+}));
+
+app.post("/api/clubs/:id/posts/:postId/comments", requireAuth, h((req, res) => {
+  const user = me(req);
+  const club = loadClub(req.params.id);
+  if (privateClub(club.kind)) throw new HttpError(403, "This circle doesn't have a member feed.");
+  if (!isMember(user.id, club.id)) throw new HttpError(403, "Only members of this circle can reply.");
+  if (user.role === "sitter") throw new HttpError(403, "Pros don't reply on circle posts.");
+  const post = get<{ id: string }>("SELECT id FROM posts WHERE id = ? AND club_id = ?", [req.params.postId, club.id]);
+  if (!post) throw new HttpError(404, "That post isn't in this circle.");
+  const text = requiredText(bodyOf(req).body, "Reply", 1000);
+  const id = uid("cmt");
+  run("INSERT INTO post_comments (id, post_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)", [
+    id,
+    post.id,
+    user.id,
+    text,
+    now(),
+  ]);
+  notifyClub(club.id, `${user.name} replied in ${club.name}.`, `/clubs/${club.id}/posts/${post.id}`, { except: user.id });
   res.status(201).json({ id });
 }));
 
@@ -2660,11 +2785,13 @@ app.get("/api/search", requireAuth, h((req, res) => {
   const q = String(req.query.q ?? "").trim();
   const maxRate = req.query.maxRateCents ? Number(req.query.maxRateCents) : -1;
   const minRating = req.query.minRating ? Number(req.query.minRating) : -1;
-  const cpr = req.query.cpr === "1" ? 1 : 0;
-  const firstAid = req.query.firstAid === "1" ? 1 : 0;
-  const transport = req.query.transport === "1" ? 1 : 0;
-  const pets = req.query.pets === "1" ? 1 : 0;
-  const minKids = req.query.minKids ? Number(req.query.minKids) : -1;
+  const babysitterSearch = String(req.query.category || "") === "babysitting";
+  const cpr = babysitterSearch && req.query.cpr === "1" ? 1 : 0;
+  const firstAid = babysitterSearch && req.query.firstAid === "1" ? 1 : 0;
+  const transport = babysitterSearch && req.query.transport === "1" ? 1 : 0;
+  const pets = babysitterSearch && req.query.pets === "1" ? 1 : 0;
+  const minKids = babysitterSearch && req.query.minKids ? Number(req.query.minKids) : -1;
+  const sort = String(req.query.sort ?? "") === "recent" ? "recent" : "name";
   const date = String(req.query.date ?? "");
   let weekday = -1;
   if (date) {
@@ -2862,6 +2989,8 @@ app.get("/api/search", requireAuth, h((req, res) => {
       otherCircleCount: seen.otherCircleCount,
       vouchedBy: trust.vouches[0]?.name ?? null,
       stillVouch: user.role === "parent" ? stillVouchState(user.id, row.id) : null,
+      priceGap: user.role === "parent" ? priceGapFlag(row.id, user.id) : false,
+      lastActiveAt: lastActiveAt(row.id),
       coverage: circleArea
         ? coverageForCircleArea(storedArea(row.service_area_json), circleArea)
         : coverageFor(storedArea(row.service_area_json), user),
@@ -2872,7 +3001,13 @@ app.get("/api/search", requireAuth, h((req, res) => {
     };
   });
   const rank = { in: 0, unknown: 1, out: 2 } as const;
-  sitters.sort((a, b) => rank[a.coverage] - rank[b.coverage] || a.name.localeCompare(b.name));
+  sitters.sort((a, b) => {
+    if (sort === "recent") {
+      const recent = String(b.lastActiveAt || "").localeCompare(String(a.lastActiveAt || ""));
+      if (recent) return recent;
+    }
+    return rank[a.coverage] - rank[b.coverage] || a.name.localeCompare(b.name);
+  });
   res.json({ sitters, scope, clubId: clubId || null, area: circleArea, rateLabel: categoryBySlug(category)?.rateLabel ?? "hour" });
 }));
 
@@ -3017,6 +3152,8 @@ app.get("/api/sitters/:id", requireAuth, h((req, res) => {
         ? seen.circles.map((club) => ({ id: club.id, name: club.name }))
         : [],
     stillVouch: user.role === "parent" && user.id !== sitter.id ? stillVouchState(user.id, sitter.id) : null,
+    priceGap: user.role === "parent" && user.id !== sitter.id ? priceGapFlag(sitter.id, user.id) : false,
+    lastActiveAt: lastActiveAt(sitter.id),
   });
 }));
 
@@ -3698,6 +3835,94 @@ app.get("/invite/:token", (req, res, next) => {
   html = upsertMeta(html, "name", "twitter:image", image);
   res.type("html").send(html);
 });
+
+app.get("/api/notifications", requireAuth, (req, res) => {
+  const user = me(req);
+  const items = all<{ id: string; message: string; href: string | null; createdAt: string; readAt: string | null }>(
+    "SELECT id, message, href, created_at AS createdAt, read_at AS readAt FROM activity WHERE user_id = ? ORDER BY created_at DESC LIMIT 40",
+    [user.id],
+  );
+  const unread = items.filter((item) => !item.readAt).length;
+  res.json({ items, unread });
+});
+
+app.post("/api/notifications/read", requireAuth, h((req, res) => {
+  const user = me(req);
+  const id = optionalText(bodyOf(req).id, 40);
+  if (id) run("UPDATE activity SET read_at = ? WHERE id = ? AND user_id = ?", [now(), id, user.id]);
+  else run("UPDATE activity SET read_at = ? WHERE user_id = ? AND read_at IS NULL", [now(), user.id]);
+  res.json({ ok: true });
+}));
+
+app.get("/api/home-history", requireAuth, h((req, res) => {
+  const user = me(req);
+  if (user.role !== "parent") throw new HttpError(403, "Home History Log is for members.");
+  const items = all<{
+    id: string;
+    title: string;
+    body: string | null;
+    kind: string;
+    permit_number: string | null;
+    permit_type: string | null;
+    happened_on: string | null;
+    created_at: string;
+  }>(
+    "SELECT id, title, body, kind, permit_number, permit_type, happened_on, created_at FROM home_history WHERE user_id = ? ORDER BY created_at DESC",
+    [user.id],
+  ).map((row) => ({
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    kind: row.kind,
+    permitNumber: row.permit_number,
+    permitType: row.permit_type,
+    happenedOn: row.happened_on,
+    createdAt: row.created_at,
+  }));
+  res.json({ items });
+}));
+
+app.post("/api/home-history", requireAuth, h((req, res) => {
+  const user = me(req);
+  if (user.role !== "parent") throw new HttpError(403, "Home History Log is for members.");
+  const body = bodyOf(req);
+  const title = requiredText(body.title, "Title", 80);
+  const kind = optionalText(body.kind, 20) === "permit" ? "permit" : "note";
+  const id = uid("hist");
+  run(
+    `INSERT INTO home_history (id, user_id, title, body, kind, permit_number, permit_type, happened_on, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      user.id,
+      title,
+      optionalText(body.body, 500) || null,
+      kind,
+      kind === "permit" ? optionalText(body.permitNumber, 40) || null : null,
+      kind === "permit" ? optionalText(body.permitType, 40) || null : null,
+      optionalText(body.happenedOn, 20) || null,
+      now(),
+    ],
+  );
+  res.status(201).json({ id });
+}));
+
+app.post("/api/bookings/:id/wrap", requireAuth, h((req, res) => {
+  const user = me(req);
+  const booking = loadBooking(req.params.id);
+  if (!booking) throw new HttpError(404, "That job doesn't exist.");
+  if (booking.parent_id !== user.id) throw new HttpError(403, "Only the member on this job can check in.");
+  if (!["completed", "paid", "reviewed"].includes(booking.status)) {
+    throw new HttpError(409, "Check in after the job is finished.");
+  }
+  const completed = bodyOf(req).completed === true || bodyOf(req).completed === 1 || bodyOf(req).completed === "1";
+  run(
+    `INSERT INTO job_wraps (id, booking_id, user_id, completed, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(booking_id) DO UPDATE SET completed = excluded.completed, created_at = excluded.created_at`,
+    [uid("wrap"), booking.id, user.id, completed ? 1 : 0, now()],
+  );
+  res.json({ ok: true, completed, promptVouch: completed });
+}));
 
 app.use("/api", platform);
 

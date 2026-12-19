@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { brand } from "../../shared/brand";
 import { circleTone } from "../../shared/circle-color";
-import { byName, catalog } from "../../shared/catalog";
 import { useAuth } from "../auth";
 import type { Booking, User } from "../types";
 import { formatDate, formatTime, isoOffset, statusLabel } from "../format";
@@ -9,6 +8,8 @@ import { isCareCategory } from "../../shared/care";
 import { chargeLabel } from "../../shared/price";
 import { circleAreaLabel } from "../../shared/circle-area";
 import { AreaBadge, Avatar, ErrorNote, PrivacyPromise, StatusPill, messageOf, useTitle } from "../ui";
+import { RoleBadge } from "../role-badge";
+import { askCategories } from "../../shared/ask";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
@@ -21,7 +22,8 @@ type HomeData = {
   bookings: Booking[];
   offerings: Booking[];
   activity: { id: string; message: string; href: string | null; createdAt: string }[];
-  feed?: { id: string; kind: "post" | "share"; body: string; author: string; photoUrl?: string | null; circle: string; createdAt: string }[];
+  feed?: { id: string; clubId?: string; kind: "post" | "share"; body: string; author: string; photoUrl?: string | null; circle: string; createdAt: string }[];
+  unreadNotifications?: number;
   reach?: { circles: number; sharedIn: number } | null;
   morning?: MorningSummary | null;
 };
@@ -96,7 +98,10 @@ export function Home() {
       <header className="page-head page-head-home">
         <div>
           <h1>Hello, {user.name.split(" ")[0]}</h1>
-          <p className="muted">{provider ? brand.tagline : "The people you know, passing along the pros they trust."}</p>
+          <p className="row" style={{ gap: 8 }}>
+            <RoleBadge role={user.role} />
+            <span className="muted">{provider ? brand.tagline : "The people you know, passing along the pros they trust."}</span>
+          </p>
         </div>
         {!provider && primaryClub && (
           <Link className="btn btn-primary invite-hero-btn" to={`/clubs/${primaryClub.id}/invite`} data-testid="invite-to-circle-cta">
@@ -124,15 +129,32 @@ export function Home() {
         </div>
       )}
       {provider && data?.morning && <MorningCard morning={data.morning} />}
+      {!provider && upcoming.length > 0 && (
+        <section className="coming-up stack" data-testid="coming-up">
+          <h2>Coming up</h2>
+          {upcoming.slice(0, 4).map((booking) => (
+            <Link key={booking.id} className="card-link coming-up-card" to={`/bookings/${booking.id}`}>
+              <span>
+                <strong>{formatDate(booking.date)} · {booking.provider?.name || "Open job"}</strong>
+                <span className="muted small">{statusLabel(booking.status)} · {formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
+                {booking.status === "confirmed" && booking.enRouteEtaMinutes ? (
+                  <span className="eta-pill" data-testid="en-route-pill">On the way · ~{booking.enRouteEtaMinutes} min ETA</span>
+                ) : null}
+              </span>
+              <StatusPill status={booking.status} />
+            </Link>
+          ))}
+        </section>
+      )}
+      {!provider && (
+        <p><Link to="/history" data-testid="home-history-link">Home History Log</Link></p>
+      )}
       <div className="home-grid">
       <div className="home-main stack-lg">
       {data && (
         <section className="stack">
           <div className="spread">
             <h2>My circles</h2>
-            {!provider && primaryClub && (
-              <Link className="small-link" to={`/clubs/${primaryClub.id}/invite`}>Invite someone</Link>
-            )}
           </div>
           <CircleCluster
             circles={data.clubs}
@@ -154,7 +176,7 @@ export function Home() {
       {!provider && <CircleFeed clubs={data?.clubs ?? []} items={data?.feed ?? []} onPosted={() => api<HomeData>("/api/home").then(setData)} />}
       </div>
       <div className="home-side stack-lg">
-      {user.role === "parent" && <Link className="btn btn-clay btn-block" to="/book">Book someone</Link>}
+      {user.role === "parent" && <Link className="btn btn-clay btn-block home-book" to="/book">Book someone</Link>}
       {provider ? (
         <section className="stack">
           <h2>Do this next</h2>
@@ -248,25 +270,12 @@ export function Home() {
         </details>
       ) : (
         <>
-          <ClubList clubs={data?.clubs ?? []} />
-          {upcoming.length > 0 && (
-            <section className="stack">
-              <h2>Coming up</h2>
-              {upcoming.slice(0, 4).map((booking) => (
-                <Link key={booking.id} className="card-link" to={`/bookings/${booking.id}`}>
-                  <span>
-                    <strong>{formatDate(booking.date)} · {booking.provider?.name || "Open job"}</strong>
-                    <span className="muted small">{statusLabel(booking.status)} · {formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
-                    {booking.status === "confirmed" && booking.enRouteEtaMinutes ? (
-                      <span className="eta-pill" data-testid="en-route-pill">On the way · ~{booking.enRouteEtaMinutes} min ETA</span>
-                    ) : null}
-                  </span>
-                  <StatusPill status={booking.status} />
-                </Link>
-              ))}
-            </section>
+          {(data?.clubs ?? []).length === 0 && (
+            <div className="card empty-state stack">
+              <p>Start your first circle to share and discover trusted pros with people you know.</p>
+              <Link className="btn btn-clay btn-block" to="/clubs/new">Start a circle</Link>
+            </div>
           )}
-          <Recent activity={data?.activity ?? []} />
         </>
       )}
       </div>
@@ -321,11 +330,6 @@ function ClubList({ clubs, provider = false }: { clubs: ClubSummary[]; provider?
               </span>
             )}
           </Link>
-          {!provider && (
-            <Link className="circle-invite-pill" to={`/clubs/${club.id}/invite`} data-testid={`invite-circle-${club.id}`}>
-              Invite
-            </Link>
-          )}
         </div>
         );
       })}
@@ -345,17 +349,19 @@ function CircleFeed({
   onPosted,
 }: {
   clubs: ClubSummary[];
-  items: { id: string; kind: "post" | "share"; body: string; author: string; photoUrl?: string | null; circle: string }[];
+  items: { id: string; clubId?: string; kind: "post" | "share"; body: string; author: string; photoUrl?: string | null; circle: string }[];
   onPosted: () => void;
 }) {
   const friends = clubs.filter((club) => club.kind !== "business" && club.kind !== "agents");
   const [circleId, setCircleId] = useState("");
   const [body, setBody] = useState("");
   const [service, setService] = useState("");
+  const [intent, setIntent] = useState<"shout" | "service" | "pro">("pro");
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setCircleId((current) => current || clubs.find((club) => club.kind !== "business" && club.kind !== "agents")?.id || "");
   }, [clubs]);
+  const categories = askCategories();
   return (
     <section className="stack" data-testid="home-feed">
       <h2>From your circles</h2>
@@ -368,8 +374,12 @@ function CircleFeed({
             event.preventDefault();
             setError(null);
             try {
-              const text = service && !body.startsWith(service) ? `${service}: ${body}` : body;
-              await api(`/api/clubs/${circleId}/posts`, { body: { body: text } });
+              const picked = categories.find((item) => item.slug === service);
+              const prefix = intent === "shout" ? "Shout-out" : intent === "service" ? "Need a service" : "Need a pro";
+              const text = picked ? `${prefix} · ${picked.name}: ${body}` : `${prefix}: ${body}`;
+              await api(`/api/clubs/${circleId}/posts`, {
+                body: { body: text, kind: intent === "shout" ? "note" : "ask", category: intent === "shout" ? null : service || null },
+              });
               setBody("");
               onPosted();
             } catch (err) {
@@ -377,22 +387,31 @@ function CircleFeed({
             }
           }}
         >
+          <h3>Start a post</h3>
+          <div className="chips scroll" data-testid="feed-intents">
+            <button type="button" className={intent === "shout" ? "chip on" : "chip"} onClick={() => setIntent("shout")}>Shout-out</button>
+            <button type="button" className={intent === "service" ? "chip on" : "chip"} onClick={() => setIntent("service")}>Ask for a service</button>
+            <button type="button" className={intent === "pro" ? "chip on" : "chip"} onClick={() => setIntent("pro")}>Ask for a pro</button>
+          </div>
+          {intent !== "shout" && (
+            <div className="stack">
+              <h3>Category</h3>
+              <div className="chips scroll" data-testid="ask-category">
+                {categories.map((item) => (
+                  <button key={item.slug} type="button" className={service === item.slug ? "chip on" : "chip"} onClick={() => setService(service === item.slug ? "" : item.slug)}>
+                    {item.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <label className="field">
-            <span>What service do you need?</span>
-            <select value={service} onChange={(event) => setService(event.target.value)} data-testid="ask-category">
-              <option value="">Pick a service (optional)</option>
-              {byName(catalog).map((item) => (
-                <option key={item.slug} value={item.name}>{item.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Ask my circles for a pro</span>
+            <span>{intent === "shout" ? "Shout-out" : intent === "service" ? "Ask for a service" : "Ask for a pro"}</span>
             <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder="Anyone have a house cleaner they love?" required />
           </label>
           {friends.length > 1 && (
             <label className="field">
-              <span>Post in</span>
+              <span>Select circle to post in</span>
               <select value={circleId} onChange={(event) => setCircleId(event.target.value)}>
                 {friends.map((club) => <option key={club.id} value={club.id}>{club.name}</option>)}
               </select>
@@ -402,20 +421,32 @@ function CircleFeed({
           <button className="btn btn-primary">Post to the circle</button>
         </form>
       )}
+      <h3>Latest from your circles</h3>
       {items.length === 0 && <p className="muted">No shout-outs yet. Ask your people who they trust.</p>}
       <div className="feed">
-        {items.map((item) => (
-          <article key={item.id} className="card stack" style={{ padding: 14 }}>
-            <div className="row">
-              <Avatar name={item.author} src={item.photoUrl} size={36} />
-              <span>
-                <strong>{item.author}</strong>
-                <span className="muted small" style={{ display: "block" }}>{item.kind === "share" ? `Shared · ${item.circle}` : item.circle}</span>
-              </span>
-            </div>
-            <p>{item.body}</p>
-          </article>
-        ))}
+        {items.map((item) => {
+          const inner = (
+            <>
+              <div className="row">
+                <Avatar name={item.author} src={item.photoUrl} size={36} />
+                <span>
+                  <strong>{item.author}</strong>
+                  <span className="muted small" style={{ display: "block" }}>{item.kind === "share" ? `Shared · ${item.circle}` : item.circle}</span>
+                </span>
+              </div>
+              <p>{item.body}</p>
+            </>
+          );
+          return item.kind === "post" && item.clubId ? (
+            <Link key={item.id} className="card stack feed-post" style={{ padding: 14 }} to={`/clubs/${item.clubId}/posts/${item.id}`} data-testid="feed-post">
+              {inner}
+            </Link>
+          ) : (
+            <article key={item.id} className="card stack" style={{ padding: 14 }}>
+              {inner}
+            </article>
+          );
+        })}
       </div>
     </section>
   );

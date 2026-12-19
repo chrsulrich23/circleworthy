@@ -132,6 +132,7 @@ export type Booking = {
   enRouteEtaMinutes?: number | null;
   enRouteAt?: string | null;
   stillVouch?: StillVouch | null;
+  wrap?: { completed: number } | null;
   access: string;
   createdAt: string;
   details?: Record<string, string | number | boolean>;
