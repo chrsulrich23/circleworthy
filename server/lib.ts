@@ -12,6 +12,7 @@ import { hoursBetween, timeGreeting, totalCents } from "../shared/time.ts";
 import { isCareCategory, isCareOnly } from "../shared/care.ts";
 import { coiIsCurrent, insuredThroughLabel } from "../shared/credentials.ts";
 import { safeWebsite } from "../shared/website.ts";
+import { parseVouchTags, rollupVouchTags } from "../shared/vouch.ts";
 import { formatPublicMemberName, joinPersonName, splitPersonName } from "../shared/member-name.ts";
 import { cleanSmsPhone } from "../shared/qr.ts";
 import { all, get, run, uid, now } from "./db.ts";
@@ -916,8 +917,8 @@ export function trustFor(providerId: string, viewerId: string) {
     id: row.id,
     name: shownMemberName(viewerId, row),
   }));
-  const vouches = all<{ id: string; body: string; name: string; club: string; price_sentiment: string | null; voucher_id: string; role: string; short_name_only: number }>(
-    `SELECT v.id, v.body, v.price_sentiment, v.voucher_id, u.role, u.short_name_only, CASE WHEN (v.voucher_id = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = v.club_id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL((SELECT hc.hide_members FROM clubs hc WHERE hc.id = v.club_id), 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = v.club_id AND hm.user_id = v.voucher_id), 0) = 0)) THEN u.name ELSE 'A circle member' END AS name, c.name AS club
+  const vouches = all<{ id: string; body: string; name: string; club: string; price_sentiment: string | null; tags_json: string | null; voucher_id: string; role: string; short_name_only: number }>(
+    `SELECT v.id, v.body, v.price_sentiment, v.tags_json, v.voucher_id, u.role, u.short_name_only, CASE WHEN (v.voucher_id = ? OR EXISTS (SELECT 1 FROM club_members va WHERE va.club_id = v.club_id AND va.user_id = ? AND va.is_admin = 1) OR (IFNULL((SELECT hc.hide_members FROM clubs hc WHERE hc.id = v.club_id), 0) = 0 AND IFNULL((SELECT hm.hide_profile FROM club_members hm WHERE hm.club_id = v.club_id AND hm.user_id = v.voucher_id), 0) = 0)) THEN u.name ELSE 'A circle member' END AS name, c.name AS club
      FROM vouches v
      JOIN users u ON u.id = v.voucher_id
      JOIN clubs c ON c.id = v.club_id
@@ -932,8 +933,9 @@ export function trustFor(providerId: string, viewerId: string) {
     name: shownMemberName(viewerId, { id: row.voucher_id, name: row.name, role: row.role, short_name_only: row.short_name_only }),
     club: row.club,
     priceSentiment: row.price_sentiment,
+    tags: parseVouchTags(row.tags_json),
   }));
-  return { friendsUsed, vouches };
+  return { friendsUsed, vouches, vouchTags: rollupVouchTags(vouches.map((vouch) => vouch.tags)) };
 }
 
 /** Flag a significant charge gap for the same service without returning any amounts. */

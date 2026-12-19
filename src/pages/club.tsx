@@ -28,7 +28,8 @@ import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
 import { AccessDenied, AreaBadge, Avatar, ErrorNote, ScoreLine, StatusPill, TopProBadge, messageOf, useTitle } from "../ui";
 import { askCategories } from "../../shared/ask";
-import { priceSentimentLabel } from "../../shared/vouch";
+import { priceSentimentLabel, type VouchTag, type VouchTagRollup } from "../../shared/vouch";
+import { ProVouchBadges, VouchTagLine } from "../vouch-form";
 import { RoleBadge } from "../role-badge";
 
 type ProCard = {
@@ -46,7 +47,8 @@ type ProCard = {
   areaLine?: string | null;
   coverage?: "in" | "out" | "unknown";
   sharedFrom?: string | null;
-  vouches?: { name: string; body: string; mine?: boolean; priceSentiment?: string | null }[];
+  vouches?: { name: string; body: string; mine?: boolean; priceSentiment?: string | null; tags?: VouchTag[] }[];
+  vouchTags?: VouchTagRollup[];
   priceGap?: boolean;
   lastActiveAt?: string | null;
   stillVouch?: StillVouch | null;
@@ -695,6 +697,7 @@ export function ClubHome() {
                 <strong>{sitter.name}</strong>
                 <RoleBadge role="sitter" />
                 {sitter.topPro && <TopProBadge />}
+                <ProVouchBadges tags={sitter.vouchTags} />
                 {sitter.companyName && <span className="company-name small" style={{ display: "block" }}>{sitter.companyName}</span>}
                 <span className="muted small" style={{ display: "block" }}><PriceTag person={sitter} unit={sitter.services?.length === 1 ? sitter.services[0].rateLabel : "hour"} /></span>
                 {sitter.priceGap && <PriceGapFlag />}
@@ -728,7 +731,7 @@ export function ClubHome() {
               />
             )}
             {(sitter.vouches ?? []).slice(0, 2).map((vouch) => (
-              <p key={vouch.name + vouch.body} className="notice">{vouch.mine ? "Your vouch" : `Vouched by ${vouch.name}`} — {vouch.body}{vouch.priceSentiment ? ` · ${priceSentimentLabel(vouch.priceSentiment)}` : ""}</p>
+              <p key={vouch.name + vouch.body} className="notice">{vouch.mine ? "Your vouch" : `Vouched by ${vouch.name}`} — {vouch.body}{vouch.priceSentiment ? ` · ${priceSentimentLabel(vouch.priceSentiment)}` : ""}{vouch.tags?.length ? <> · <VouchTagLine tags={vouch.tags} /></> : null}</p>
             ))}
             {(sitter.flags ?? []).map((flag) => (
               <p key={flag.name + flag.note} className="notice" data-testid="pro-flag">Flagged by {flag.name} — {flag.note}</p>

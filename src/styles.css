@@ -2296,6 +2296,8 @@ button.morning-stat { cursor: pointer; }
   letter-spacing: 0.04em;
 }
 .sentiment-pick { display: flex; gap: 8px; flex-wrap: wrap; }
+.vouch-tag-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.vouch-tag-line { font-weight: 600; }
 .feed-post { text-decoration: none; color: inherit; }
 .home-book { margin-top: 8px; }
 .pill-warn { background: #FEE2E2; color: #B91C1C; }

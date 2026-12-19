@@ -2598,6 +2598,57 @@ async function main() {
       body: { clubId: "club_east", providerId: "usr_diego", body: "Nope", priceSentiment: "cheap" },
     });
     assert(badSentiment.status === 400, "unknown sentiment is rejected");
+    const tagged = await call("/api/vouches", {
+      token: chris,
+      body: {
+        clubId: "club_east",
+        providerId: "usr_diego",
+        body: "Always on time and the yard looked clean.",
+        priceSentiment: "fair",
+        tags: ["always_on_time", "clean_work", "not_a_real_tag", "always_on_time"],
+      },
+    });
+    assert(tagged.status === 201, `vouch tags ${tagged.status} ${tagged.data.error ?? ""}`);
+    const diegoTagged = await call("/api/sitters/usr_diego", { token: chris });
+    const diegoVouch = (diegoTagged.data.trust.vouches ?? []).find((vouch: { body?: string; tags?: string[] }) =>
+      String(vouch.body || "").includes("yard looked clean"),
+    );
+    assert(diegoVouch, "tagged vouch is on diego's profile");
+    assert(
+      JSON.stringify(diegoVouch.tags) === JSON.stringify(["always_on_time", "clean_work"]),
+      `invalid vouch tags are stripped: ${JSON.stringify(diegoVouch.tags)}`,
+    );
+    const diegoRollup = (diegoTagged.data.vouchTags ?? diegoTagged.data.sitter?.vouchTags ?? diegoTagged.data.trust?.vouchTags ?? []) as {
+      tag: string;
+      label: string;
+      count: number;
+    }[];
+    assert(
+      diegoRollup.some((item) => item.tag === "always_on_time" && item.label === "Always on time" && item.count >= 1),
+      `diego profile rolls up Always on time: ${JSON.stringify(diegoRollup)}`,
+    );
+    assert(
+      diegoRollup.some((item) => item.tag === "clean_work" && item.count >= 1),
+      "diego profile rolls up Clean work",
+    );
+    const eastTagged = await call("/api/clubs/club_east", { token: chris });
+    const diegoTaggedInEast = (eastTagged.data.providers as { id: string; vouches?: { tags?: string[]; body?: string }[]; vouchTags?: { tag: string; count: number }[] }[]).find(
+      (pro) => pro.id === "usr_diego",
+    );
+    assert(
+      (diegoTaggedInEast?.vouches ?? []).some((vouch) => (vouch.tags ?? []).includes("always_on_time") && (vouch.tags ?? []).includes("clean_work")),
+      "circle listing returns vouch tags",
+    );
+    assert(
+      (diegoTaggedInEast?.vouchTags ?? []).some((item) => item.tag === "always_on_time" && item.count >= 1),
+      `circle listing rolls up Always on time: ${JSON.stringify(diegoTaggedInEast?.vouchTags)}`,
+    );
+    const helenTagged = await call("/api/sitters/usr_helen", { token: chris });
+    const helenRollup = (helenTagged.data.vouchTags ?? helenTagged.data.sitter?.vouchTags ?? []) as { tag: string; label: string }[];
+    assert(
+      helenRollup.some((item) => item.tag === "always_on_time" && item.label === "Always on time"),
+      `seeded helen profile shows Always on time: ${JSON.stringify(helenRollup)}`,
+    );
     const post = await call("/api/clubs/club_east/posts/post_unread_east", { token: chris });
     assert(post.status === 200 && String(post.data.post.body).includes("painter"), "post detail opens");
     const postReply = await call("/api/clubs/club_east/posts/post_unread_east/comments", { token: chris, body: { body: "I can share a painter." } });

@@ -1,4 +1,7 @@
 import type { ProScore } from "../shared/score";
+import type { VouchTag, VouchTagRollup } from "../shared/vouch";
+
+export type { VouchTag, VouchTagRollup };
 
 export type Role = "parent" | "sitter" | "admin";
 
@@ -73,6 +76,7 @@ export type User = {
   topPro?: boolean;
   topProEligible?: boolean;
   showTopProBadge?: boolean;
+  vouchTags?: VouchTagRollup[];
   license?: string | null;
   brokerage?: string | null;
   areaLine?: string | null;

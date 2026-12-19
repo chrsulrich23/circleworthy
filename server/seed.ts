@@ -1183,7 +1183,28 @@ export function seed() {
   ensureOvernightVouches();
   ensureScale();
   ensureCredentials();
+  ensureVouchTags();
   backfillUserNames();
+}
+
+function ensureVouchTags() {
+  const seeded: [string, string[]][] = [
+    ["vouch_chris_helen", ["always_on_time", "clean_work"]],
+    ["vouch_chris_wes", ["always_on_time", "shows_up"]],
+    ["vouch_bob_sarah", ["always_on_time", "clear_communication"]],
+    ["vouch_maya_diego", ["clean_work", "shows_up"]],
+    ["vouch_ana_diego", ["shows_up"]],
+    ["vouch_bob_rita", ["clear_communication", "clean_work"]],
+    ["vouch_chris_holly", ["shows_up", "clear_communication"]],
+    ["vouch_chris_dale", ["clear_communication"]],
+    ["vouch_priya_rita", ["always_on_time"]],
+  ];
+  for (const [id, tags] of seeded) {
+    run(
+      "UPDATE vouches SET tags_json = ? WHERE id = ? AND (tags_json IS NULL OR tags_json = '' OR tags_json = '[]')",
+      [JSON.stringify(tags), id],
+    );
+  }
 }
 
 function ensureOvernightVouches() {
