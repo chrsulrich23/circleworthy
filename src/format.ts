@@ -37,6 +37,15 @@ export function formatDate(iso: string) {
   });
 }
 
+/** "Member since Nov 2026" from an ISO timestamp. */
+export function memberSinceLabel(iso?: string | null) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const month = date.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  return `Member since ${month} ${date.getUTCFullYear()}`;
+}
+
 export function childLabel(child: { name: string; age?: number | null; gender?: string | null }) {
   const bits: string[] = [];
   if (typeof child.age === "number" && Number.isInteger(child.age) && child.age >= 0) bits.push(String(child.age));

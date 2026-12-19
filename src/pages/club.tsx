@@ -7,7 +7,7 @@ import { PhotoGrid } from "../gallery";
 import { ColorSwatches } from "../colors";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { childLabel, dollarsToCents, formatDate, formatTime, isoOffset, money, statusLabel } from "../format";
+import { childLabel, dollarsToCents, formatDate, formatTime, isoOffset, memberSinceLabel, money, statusLabel } from "../format";
 import { ballparkNote, chargeLabel } from "../../shared/price";
 import { PriceGapFlag, PriceTag } from "../price";
 import { byName, catalog } from "../../shared/catalog";
@@ -103,7 +103,7 @@ type ClubPayload = {
     summary: string | null;
     photos: { id: string; photoUrl: string; caption?: string | null }[];
   }[];
-  members: { id: string; name: string; photoUrl: string | null; city: string | null; isAdmin: boolean; facebookUrl?: string | null; instagramUrl?: string | null; referredBy?: { id: string; name: string | null } | null; profileHidden?: boolean }[];
+  members: { id: string; name: string; photoUrl: string | null; city: string | null; isAdmin: boolean; facebookUrl?: string | null; instagramUrl?: string | null; referredBy?: { id: string; name: string | null } | null; profileHidden?: boolean; createdAt?: string | null }[];
   providers: ProCard[];
   hidden?: { id: string; name: string }[];
   shareTargets?: { id: string; name: string; kind?: string }[];
@@ -830,6 +830,9 @@ export function ClubHome() {
                 {member.profileHidden && (
                   <span className="pill pill-neutral" style={{ marginLeft: 6 }} data-testid="profile-hidden-badge">{data.isAdmin && member.id !== user.id ? "Profile hidden" : "Hidden"}</span>
                 )}
+                {memberSinceLabel(member.createdAt) && (
+                  <span className="small muted" style={{ display: "block" }} data-testid="member-since">{memberSinceLabel(member.createdAt)}</span>
+                )}
                 <SocialLinks facebookUrl={member.facebookUrl} instagramUrl={member.instagramUrl} />
               </span>
             </div>
@@ -1026,7 +1029,7 @@ export function Board() {
       await api(`/api/clubs/${id}/jobs`, {
         body: {
           date, startTime, endTime, homeBy,
-          childIds: selected,
+          childIds: serviceSlug === "babysitting" ? selected : [],
           hourlyRateCents: dollarsToCents(rate),
           category: serviceSlug,
           requirements, instructions,
@@ -1185,7 +1188,7 @@ export function Schedule() {
             <Link key={job.id} className="card-link" to={`/bookings/${job.id}`}>
               <span>
                 <strong>{formatTime(job.startTime)}–{formatTime(job.endTime)} · {job.provider?.name || "Open"}</strong>
-                <span className="muted small">{job.parent.name} · {job.kidsCount} kids · {job.requirements}</span>
+                <span className="muted small">{job.parent.name}{job.category === "babysitting" ? ` · ${job.kidsCount} kids` : ""} · {job.requirements}</span>
               </span>
             </Link>
           ))}

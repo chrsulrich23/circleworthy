@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { sharedCirclesLabel, sharedProsAcrossCircles, sharedProsCountLabel } from "../shared/shared-pros.ts";
+import { assertProfilePrivacyUi } from "./profile-ui.ts";
 
 function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message);
@@ -230,6 +231,7 @@ async function assertCirclePreview(page: Page, root: string, circleId: string, v
   const members = await page.$$(`${root} [data-testid='circle-preview'] [data-testid='preview-member']`);
   assert(pros.length > 0, `${viewport}: expanded circle lists pros`);
   assert(members.length > 0, `${viewport}: expanded circle lists members`);
+  assert(preview.includes("Member since"), `${viewport}: circle member rows show Member since`);
 }
 
 export async function assertCircleClusterUi(apiBase: string) {
@@ -389,6 +391,8 @@ export async function assertCircleClusterUi(apiBase: string) {
     assert(roofingNames.length > 0, "roofing quote lists matching pros");
     assert(roofingNames.every((name) => !/diego ramos|helen cho|sarah bennett/i.test(name)), `roofing quote stays on roofers, saw ${roofingNames.join(", ")}`);
     assert(roofingNames.some((name) => /rita/i.test(name)), `roofing quote includes Rita, saw ${roofingNames.join(", ")}`);
+
+    await assertProfilePrivacyUi(page, uiBase, apiBase);
 
     await page.evaluate(() => localStorage.removeItem("reliakin.token"));
     await page.goto(uiBase, { waitUntil: "networkidle0" });

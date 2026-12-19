@@ -514,6 +514,9 @@ async function main() {
 
     const chris = await login("chris@ocala.example");
     const home = await call("/api/home", { token: chris });
+    const me = await call("/api/me", { token: chris });
+    assert(typeof me.data.user.createdAt === "string" && me.data.user.createdAt.length > 8, "me returns createdAt");
+    assert(typeof home.data.user.createdAt === "string", "home user returns createdAt");
     assert(home.data.clubs.length === 5, "chris clubs");
     assert(home.data.clubs.some((club: { id: string }) => club.id === "club_noble"), "noble club");
     assert(
@@ -538,6 +541,8 @@ async function main() {
     assert(new Set(chrisColors).size === chrisColors.length, "chris circle colors stay distinct");
     assert(eastCircle.pros.some((pro: { id: string; service: string }) => pro.id === "usr_sarah" && pro.service), "east preview lists sarah");
     assert(eastCircle.members.some((member: { id: string; name: string }) => member.id === "usr_chris"), "east preview lists chris as a member");
+    assert(eastCircle.members.some((member: { id: string; createdAt?: string }) => member.id === "usr_chris" && Boolean(member.createdAt)), "east preview members include createdAt");
+    assert(!JSON.stringify(eastCircle.members).includes("Jonny") && !JSON.stringify(eastCircle.members).includes("child_"), "circle member list never exposes kids");
     assert(eastCircle.pros.some((pro: { id: string; companyName: string }) => pro.id === "usr_rita" && pro.companyName === "Navarro Roofing"), "east preview lists the roofing company");
     const recolor = await call("/api/clubs/club_east", { method: "PATCH", token: chris, body: { color: "rose" } });
     assert(recolor.status === 200 && recolor.data.color === "rose", `color saved ${recolor.data.error ?? ""}`);
@@ -737,6 +742,57 @@ async function main() {
     const helenCard = await call("/api/sitters/usr_helen", { token: chris });
     assert(helenCard.data.sitter.companyName === "Hayes Plumbing", "profile shows the company");
     assert(String(helenCard.data.sitter.website).startsWith("https://"), "profile website is a web link");
+    assert(typeof helenCard.data.sitter.createdAt === "string", "pro detail returns createdAt");
+    const sarahDetail = await call("/api/sitters/usr_sarah", { token: chris });
+    assert(typeof sarahDetail.data.sitter.createdAt === "string", "sitter detail returns createdAt");
+    const eastRoster = await call("/api/clubs/club_east", { token: chris });
+    assert(eastRoster.data.members.some((member: { id: string; createdAt?: string }) => member.id === "usr_chris" && Boolean(member.createdAt)), "circle roster includes createdAt");
+    assert(!JSON.stringify(eastRoster.data.members).includes("Jonny") && !JSON.stringify(eastRoster.data).includes("child_jonny"), "circle detail never exposes a member's children");
+    const plumbingBook = await call("/api/book", {
+      token: chris,
+      body: {
+        providerId: "usr_helen",
+        category: "plumbing",
+        clubId: "club_noble",
+        date: "2027-01-16",
+        startTime: "09:00",
+        endTime: "10:00",
+        childIds: ["child_jonny", "child_mikey"],
+        kidsCount: 3,
+        hourlyRateCents: helenCard.data.sitter.hourlyRateCents || 9500,
+        requirements: "Kitchen faucet drip.",
+        details: { issue: "Leak" },
+      },
+    });
+    assert(plumbingBook.status === 201, `plumbing book ${plumbingBook.status} ${plumbingBook.data.error ?? ""}`);
+    assert(plumbingBook.data.booking.kidsCount === 0, "non-babysitting booking stores no kid count");
+    assert(plumbingBook.data.booking.kids == null, "non-babysitting booking returns no kid details");
+    assert(!JSON.stringify(plumbingBook.data.booking).includes("Jonny") && !JSON.stringify(plumbingBook.data.booking).includes("Peanuts"), "plumbing booking payload has no kid names");
+    const helenSeesPlumbing = await call(`/api/bookings/${plumbingBook.data.booking.id}`, { token: helenToken });
+    assert(helenSeesPlumbing.status === 200, "plumber can open the plumbing job");
+    assert(helenSeesPlumbing.data.booking.kids == null, "pro never receives kid details on a non-babysitting booking");
+    assert(helenSeesPlumbing.data.booking.kidsCount === 0, "pro sees zero kids on a plumbing job");
+    assert(!JSON.stringify(helenSeesPlumbing.data.booking).includes("Jonny"), "plumber payload has no kid names");
+    const mayaSeesPlumbing = await call(`/api/bookings/${plumbingBook.data.booking.id}`, { token: await login("maya@ocala.example") });
+    assert(mayaSeesPlumbing.data.booking.kids == null && mayaSeesPlumbing.data.booking.kidsCount === 0, "other members never see kid details on a plumbing job");
+    const plumbingPost = await call("/api/clubs/club_east/jobs", {
+      token: chris,
+      body: {
+        date: "2027-01-17",
+        startTime: "09:00",
+        endTime: "11:00",
+        homeBy: "11:00",
+        category: "plumbing",
+        childIds: ["child_caroline"],
+        kidsCount: 1,
+        hourlyRateCents: 9500,
+        requirements: "Replace a shutoff valve.",
+        details: { issue: "Fixture" },
+      },
+    });
+    assert(plumbingPost.status === 201, `plumbing post ${plumbingPost.status} ${plumbingPost.data.error ?? ""}`);
+    assert(plumbingPost.data.booking.kidsCount === 0 && plumbingPost.data.booking.kids == null, "posted plumbing job drops kid fields");
+    assert(!JSON.stringify(plumbingPost.data.booking).includes("Caroline"), "posted plumbing job has no kid names");
     const searchIn = await call("/api/search?scope=in", { token: chris });
     assert(searchIn.data.sitters.some((s: { id: string }) => s.id === "usr_sarah"), "sarah in clubs");
     assert(!searchIn.data.sitters.some((s: { id: string }) => s.id === "usr_lauren"), "lauren not in");

@@ -1300,9 +1300,10 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
         guardian_consent_status: string | null;
         facebook_url: string | null;
         instagram_url: string | null;
+        created_at: string;
       }>(
         `SELECT u.id, u.name, u.photo_url, u.city, u.role, u.date_of_birth, u.guardian_consent_status,
-                u.facebook_url, u.instagram_url, cm.is_admin, cm.hide_profile, cm.referrer_id, ref.name AS referrer_name
+                u.facebook_url, u.instagram_url, u.created_at, cm.is_admin, cm.hide_profile, cm.referrer_id, ref.name AS referrer_name
          FROM club_members cm
          JOIN users u ON u.id = cm.user_id
          LEFT JOIN users ref ON ref.id = cm.referrer_id
@@ -1322,6 +1323,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
           facebookUrl: minor ? null : row.facebook_url,
           instagramUrl: minor ? null : row.instagram_url,
           referredBy: row.referrer_id ? { id: row.referrer_id, name: row.referrer_name } : null,
+          createdAt: row.created_at,
         };
       });
   const providerSource = agents && club.parent_club_id ? loadClub(club.parent_club_id) : club;

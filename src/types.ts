@@ -72,6 +72,7 @@ export type User = {
   brokerage?: string | null;
   areaLine?: string | null;
   areaNote?: string | null;
+  createdAt?: string | null;
   serviceArea?: {
     places: { kind: "city" | "county"; name: string }[];
     zips: string[];
@@ -198,7 +199,7 @@ export type ClubSummary = {
   area?: string | null;
   color?: string | null;
   pros?: CirclePro[];
-  members?: { id: string; name: string }[];
+  members?: { id: string; name: string; createdAt?: string | null }[];
   unreadCount?: number;
   customersServedCount?: number;
   isAdmin: boolean;
