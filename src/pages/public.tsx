@@ -25,6 +25,7 @@ export function Welcome() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<"none" | "signin" | "code">("none");
+  const [signinAs, setSigninAs] = useState<"member" | "pro">("member");
   const [code, setCode] = useState("");
   if (booting) return <Splash />;
   if (user) return <Navigate to={user.role === "admin" ? "/admin" : "/home"} replace />;
@@ -76,6 +77,27 @@ export function Welcome() {
     }
   }
 
+  function openSignIn(audience: "member" | "pro") {
+    if (panel === "signin" && signinAs === audience) {
+      setPanel("none");
+      return;
+    }
+    setSigninAs(audience);
+    setPanel("signin");
+  }
+
+  async function enterDemoAccount(account: { email: string; role: string }) {
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(account.email, demoPassword);
+      navigate(account.role === "admin" ? "/admin" : "/home");
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  }
+
   async function lookupCode(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -96,8 +118,14 @@ export function Welcome() {
         <h1 style={{ marginTop: 8, marginBottom: 18 }}>Friends you trust. Pros they recommend.</h1>
         <div className="stack">
           <Link className="btn btn-primary btn-block" to="/signup?intent=client">Start or join a circle</Link>
-          <Link className="btn btn-ghost btn-block" to="/signup?intent=pro">I'm a service pro</Link>
-          <button className="btn btn-ghost btn-block" type="button" data-testid="open-signin" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already have an account? Sign in</button>
+          <Link className="btn btn-ghost btn-block" to="/signup?intent=pro">I'm a new service pro</Link>
+          <div className="welcome-signin">
+            <p className="welcome-signin-label">Already have an account?</p>
+            <div className="signin-pick">
+              <button className="btn btn-ghost" type="button" data-testid="open-signin" onClick={() => openSignIn("member")}>Sign in for members</button>
+              <button className="btn btn-ghost" type="button" data-testid="open-pro-signin" onClick={() => openSignIn("pro")}>Sign in for pros</button>
+            </div>
+          </div>
           <button className="btn-text" type="button" onClick={() => setPanel(panel === "code" ? "none" : "code")}>Have an invite code?</button>
         </div>
         <PrivacyPromise variant="compact" />
@@ -157,43 +185,59 @@ export function Welcome() {
           </div>
         )}
         {config?.demoMode && (
-          <details className="fold" style={{ marginTop: 16 }} data-testid="demo-accounts">
-            <summary>Demo accounts</summary>
-            <div className="demo-list">
-              {demoAccounts.filter((account) => account.featured).map((account) => (
-                <button
-                  key={account.id}
-                  className="demo-row"
-                  data-testid={`demo-${account.id}`}
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    setError(null);
-                    try {
-                      await signIn(account.email, demoPassword);
-                      navigate(account.role === "admin" ? "/admin" : "/home");
-                    } catch (err) {
-                      setError(messageOf(err));
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  <Avatar name={account.name} />
-                  <span>
-                    <strong>{account.name}</strong>
-                    <span className="muted small">{account.detail}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-            <p className="small muted">Demo password for every profile: {demoPassword}</p>
-            {config?.demoResetOpen && <ResetDemoButton />}
-            {!config.googleConfigured && (
-              <button className="btn btn-ghost btn-block" type="button" onClick={google} disabled={busy}>
-                Continue with Google (demo)
-              </button>
+          <>
+            {signinAs === "pro" && (
+              <details className="fold signin-pro-demos" open style={{ marginTop: 16 }} data-testid="signin-pro-demo-accounts">
+                <summary>Try a pro demo account</summary>
+                <div className="demo-list">
+                  {proDemoAccounts.map((account) => (
+                    <button
+                      key={account.id}
+                      className="demo-row"
+                      type="button"
+                      data-testid={`signin-pro-demo-${account.id}`}
+                      disabled={busy}
+                      onClick={() => enterDemoAccount(account)}
+                    >
+                      <Avatar name={account.name} />
+                      <span>
+                        <strong>{account.name}</strong>
+                        <span className="muted small">{account.detail}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p className="small muted">Demo password for every profile: {demoPassword}</p>
+              </details>
             )}
-          </details>
+            <details className="fold" style={{ marginTop: 16 }} data-testid="demo-accounts">
+              <summary>Demo accounts</summary>
+              <div className="demo-list">
+                {demoAccounts.filter((account) => account.featured).map((account) => (
+                  <button
+                    key={account.id}
+                    className="demo-row"
+                    data-testid={`demo-${account.id}`}
+                    disabled={busy}
+                    onClick={() => enterDemoAccount(account)}
+                  >
+                    <Avatar name={account.name} />
+                    <span>
+                      <strong>{account.name}</strong>
+                      <span className="muted small">{account.detail}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p className="small muted">Demo password for every profile: {demoPassword}</p>
+              {config?.demoResetOpen && <ResetDemoButton />}
+              {!config.googleConfigured && (
+                <button className="btn btn-ghost btn-block" type="button" onClick={google} disabled={busy}>
+                  Continue with Google (demo)
+                </button>
+              )}
+            </details>
+          </>
         )}
         <ErrorNote error={error} />
         <p style={{ marginTop: 16 }}>

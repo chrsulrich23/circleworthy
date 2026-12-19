@@ -1911,6 +1911,39 @@ a:hover {
   font-size: 0.84rem;
   font-weight: 700;
 }
+.welcome-signin {
+  display: grid;
+  gap: 8px;
+}
+.welcome-signin-label {
+  margin: 2px 0 0;
+  text-align: center;
+  color: var(--soft);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.signin-pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.signin-pick .btn {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+.signin-pro-demos {
+  border-color: var(--pine);
+  background: var(--mist);
+}
+@media (max-width: 420px) {
+  .signin-pick {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* ---------- Non-Intrusive Cookie Notice & Tour ---------- */
 .cookie {
