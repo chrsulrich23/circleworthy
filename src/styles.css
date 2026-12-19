@@ -361,15 +361,15 @@ body:has(.tabbar) .cookie { bottom: calc(68px + env(safe-area-inset-bottom)); }
   padding: 6px;
 }
 .cluster {
-  --ring-size: 136px;
-  --ring-gap: 20px;
+  --ring-size: 144px;
+  --ring-gap: 18px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: flex-start;
   gap: var(--ring-gap);
   width: 100%;
-  padding: 16px 10px 14px;
+  padding: 16px 8px 14px;
   overflow: visible;
 }
 .cluster-slot {
@@ -409,8 +409,8 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .ring-copy {
   position: relative;
   z-index: 8;
-  width: 70%;
-  max-width: 70%;
+  width: 76%;
+  max-width: 76%;
   display: grid;
   gap: 4px;
   justify-items: center;
@@ -433,6 +433,7 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   color: #5C6E75;
   max-width: 100%;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .ring.on .ring-name { color: #0F272E; }
 .ring-plus { font-family: var(--serif); font-size: 1.8rem; line-height: 1; }
@@ -449,6 +450,15 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   }
   .ring-name { font-size: 0.84rem; }
   .ring-meta { font-size: 0.7rem; }
+}
+.cluster-card {
+  container-type: inline-size;
+}
+@container (min-width: 520px) {
+  .cluster {
+    --ring-size: 148px;
+    --ring-gap: 24px;
+  }
 }
 .overlap-bridge { display: grid; gap: 8px; padding: 2px 8px 10px; }
 .overlap-pill {
