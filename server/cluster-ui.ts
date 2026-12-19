@@ -167,6 +167,23 @@ async function assertProSignupDemoUi(page: Page, uiBase: string) {
   await page.evaluate(() => localStorage.removeItem("reliakin.token"));
 }
 
+async function assertWelcomeSignInCopy(page: Page, label: string) {
+  await page.waitForSelector("[data-testid='welcome']");
+  const welcome = await page.$eval("[data-testid='welcome']", (node) => node.textContent || "");
+  assert(welcome.includes("I'm a new service pro"), `${label}: welcome shows the new service pro signup label, saw ${welcome}`);
+  assert(!welcome.includes("I'm a service pro"), `${label}: old service pro signup label is gone, saw ${welcome}`);
+  assert(welcome.includes("Already have an account?"), `${label}: welcome shows the account sign-in label, saw ${welcome}`);
+  assert(!welcome.includes("Already have an account? Sign in"), `${label}: old combined sign-in button is gone, saw ${welcome}`);
+  const memberSignIn = await page.$eval("[data-testid='open-signin']", (node) => (node.textContent || "").trim());
+  assert(memberSignIn === "Sign in for members", `${label}: member sign-in button uses the members label, saw ${memberSignIn}`);
+  const proSignIn = await page.$eval("[data-testid='open-pro-signin']", (node) => (node.textContent || "").trim());
+  assert(proSignIn === "Sign in for pros", `${label}: pro sign-in button uses the pros label, saw ${proSignIn}`);
+  const inviteCode = await page.$$eval("[data-testid='welcome'] button.btn-text", (nodes) =>
+    nodes.map((node) => (node.textContent || "").trim()),
+  );
+  assert(inviteCode.includes("Have an invite code?"), `${label}: invite code stays under the sign-in buttons, saw ${inviteCode.join(", ")}`);
+}
+
 async function assertPrivacyPromiseCopy(page: Page, label: string) {
   await page.waitForSelector("[data-testid='privacy-promise']");
   const notes = await page.$$eval("[data-testid='privacy-promise']", (nodes) =>
@@ -409,10 +426,25 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='welcome']");
     await assertHeroCopy(page, "[data-testid='welcome']", "welcome");
     await assertPrivacyPromiseCopy(page, "welcome");
+    await assertWelcomeSignInCopy(page, "welcome");
     await assertNoHorizontalOverflow(page, "desktop welcome privacy note");
-    const welcomeSignIn = await page.$eval("[data-testid='open-signin']", (node) => (node.textContent || "").trim());
-    assert(welcomeSignIn === "Already have an account? Sign in", `welcome sign-in button uses the account label, saw ${welcomeSignIn}`);
+    await page.setViewport({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page, "mobile welcome sign-in");
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.click("[data-testid='open-pro-signin']");
+    await page.waitForSelector("input[type='email']");
+    await page.waitForSelector("[data-testid='signin-pro-demo-accounts']");
+    const proDemoOpen = await page.$eval("[data-testid='signin-pro-demo-accounts']", (node) => (node as { open: boolean }).open);
+    assert(proDemoOpen, "pro sign-in opens the pro demo accounts");
+    const proDemoIds = await page.$$eval("[data-testid='signin-pro-demo-accounts'] .demo-row", (nodes) =>
+      nodes.map((node) => node.getAttribute("data-testid") || ""),
+    );
+    assert(proDemoIds[0] === "signin-pro-demo-usr_helen", `pro sign-in lists Helen Cho first, saw ${proDemoIds.join(", ")}`);
+    assert(proDemoIds.includes("signin-pro-demo-usr_rita") && proDemoIds.includes("signin-pro-demo-usr_dale"), `pro sign-in lists the trade demo pros, saw ${proDemoIds.join(", ")}`);
     await page.click("[data-testid='open-signin']");
+    await page.waitForSelector("input[type='email']");
+    const memberProDemos = await page.$("[data-testid='signin-pro-demo-accounts']");
+    assert(!memberProDemos, "member sign-in keeps the featured demo list");
     await page.waitForSelector("input[type='email']");
     await page.type("input[type='email']", "chris@ocala.example");
     await page.type("input[type='password']", "reliakin");
@@ -561,8 +593,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='welcome']");
     await assertHeroCopy(page, "[data-testid='welcome']", "signed-out welcome");
     await assertPrivacyPromiseCopy(page, "signed-out welcome");
-    const signedOutSignIn = await page.$eval("[data-testid='open-signin']", (node) => (node.textContent || "").trim());
-    assert(signedOutSignIn === "Already have an account? Sign in", `signed-out welcome sign-in button uses the account label, saw ${signedOutSignIn}`);
+    await assertWelcomeSignInCopy(page, "signed-out welcome");
     await page.click("[data-testid='open-signin']");
     await page.waitForSelector("input[type='email']");
     await page.type("input[type='email']", "sarah@sitters.example");
