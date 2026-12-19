@@ -4,6 +4,7 @@ import { circleTone } from "../../shared/circle-color";
 import { useAuth } from "../auth";
 import type { Booking, User } from "../types";
 import { formatDate, formatTime, isoOffset, statusLabel } from "../format";
+import { routeStatusLabel } from "../../shared/time";
 import { isCareCategory } from "../../shared/care";
 import { chargeLabel } from "../../shared/price";
 import { circleAreaLabel } from "../../shared/circle-area";
@@ -144,8 +145,8 @@ export function Home() {
               <span>
                 <strong>{formatDate(booking.date)} · {booking.provider?.name || "Open job"}</strong>
                 <span className="muted small">{statusLabel(booking.status)} · {formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
-                {booking.status === "confirmed" && booking.enRouteEtaMinutes ? (
-                  <span className="eta-pill" data-testid="en-route-pill">On the way · ~{booking.enRouteEtaMinutes} min ETA</span>
+                {booking.status === "confirmed" && routeStatusLabel(booking) ? (
+                  <span className="eta-pill" data-testid="en-route-pill">{routeStatusLabel(booking)}</span>
                 ) : null}
               </span>
               <StatusPill status={booking.status} />
@@ -223,7 +224,7 @@ export function Home() {
                 booking={booking}
                 canSend
                 busy={pendingId === booking.id}
-                onEta={(minutes) => respond(booking.id, "en-route", { etaMinutes: minutes })}
+                onEta={(choice) => respond(booking.id, "en-route", choice)}
               />
             </article>
           ))}

@@ -142,6 +142,7 @@ export type Booking = {
   canAccept: boolean;
   canRespond?: boolean;
   enRouteEtaMinutes?: number | null;
+  enRouteEtaTime?: string | null;
   enRouteAt?: string | null;
   stillVouch?: StillVouch | null;
   wrap?: { completed: number } | null;

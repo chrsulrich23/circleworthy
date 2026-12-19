@@ -374,6 +374,7 @@ export function migrate() {
   ensureColumn("bookings", "completion_photo", "TEXT");
   ensureColumn("bookings", "shared_to_circle", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("bookings", "en_route_eta_minutes", "INTEGER");
+  ensureColumn("bookings", "en_route_eta_time", "TEXT");
   ensureColumn("bookings", "en_route_at", "TEXT");
   ensureColumn("children", "gender", "TEXT");
   db.exec(`

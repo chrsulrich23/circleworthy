@@ -20,6 +20,7 @@ import { askCategoryName, isAskCategory } from "../shared/ask.ts";
 import { isCircleColor } from "../shared/circle-color.ts";
 import { circleGroup, circleIsSocial } from "../shared/groups.ts";
 import { cleanSmsPhone } from "../shared/qr.ts";
+import { exactEtaMessage, formatClockTime, normalizeClockTime } from "../shared/time.ts";
 import { changed, get, all, run, uid, now, migrate } from "./db.ts";
 import { resetDemo, seed } from "./seed.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
@@ -3459,19 +3460,57 @@ app.post("/api/bookings/:id/en-route", requireAuth, h((req, res) => {
   if (user.role !== "sitter" || booking.provider_id !== user.id) {
     throw new HttpError(403, "Only the booked pro can share an ETA.");
   }
-  const minutes = Number(bodyOf(req).etaMinutes);
-  if (![10, 15, 20, 30].includes(minutes)) throw new HttpError(400, "Choose 10, 15, 20, or 30 minutes.");
+  const body = bodyOf(req);
+  const etaTime = body.etaTime == null || body.etaTime === "" ? null : normalizeClockTime(body.etaTime);
+  if (body.etaTime != null && body.etaTime !== "" && !etaTime) {
+    throw new HttpError(400, "Pick a valid ETA time.");
+  }
+  const minutes = etaTime ? null : Number(body.etaMinutes);
+  if (!etaTime && ![10, 15, 20, 30].includes(minutes as number)) {
+    throw new HttpError(400, "Choose 10, 15, 20, or 30 minutes.");
+  }
   const ts = now();
   transition(
     booking,
-    `UPDATE bookings SET en_route_eta_minutes = ?, en_route_at = ?, updated_at = ?
+    `UPDATE bookings SET en_route_eta_minutes = ?, en_route_eta_time = ?, en_route_at = ?, updated_at = ?
      WHERE id = ? AND status = 'confirmed' AND provider_id = ?`,
-    [minutes, ts, ts, booking.id, user.id],
+    [minutes, etaTime, ts, ts, booking.id, user.id],
     "Mark on the way after the job is confirmed.",
   );
-  notify(booking.parent_id, `${user.name} is on the way. About ${minutes} minutes.`, `/bookings/${booking.id}`);
+  if (etaTime) {
+    const clock = formatClockTime(etaTime);
+    notify(booking.parent_id, `${user.name} is on the way — ETA ${clock}`, `/bookings/${booking.id}`);
+    postBookingChat(booking, user.id, exactEtaMessage(etaTime));
+  } else {
+    notify(booking.parent_id, `${user.name} is on the way. About ${minutes} minutes.`, `/bookings/${booking.id}`);
+  }
   res.json({ booking: presentBooking(user, booking.id) });
 }));
+
+function postBookingChat(booking: BookingRow, senderId: string, body: string) {
+  if (!booking.provider_id) return;
+  const existing = get<{ id: string }>(
+    "SELECT id FROM threads WHERE booking_id = ? AND client_id = ? AND provider_id = ?",
+    [booking.id, booking.parent_id, booking.provider_id],
+  );
+  const threadId = existing?.id ?? uid("thr");
+  if (!existing) {
+    run("INSERT INTO threads (id, booking_id, client_id, provider_id, created_at) VALUES (?, ?, ?, ?, ?)", [
+      threadId,
+      booking.id,
+      booking.parent_id,
+      booking.provider_id,
+      now(),
+    ]);
+  }
+  run("INSERT INTO messages (id, thread_id, sender_id, body, created_at) VALUES (?, ?, ?, ?, ?)", [
+    uid("msg"),
+    threadId,
+    senderId,
+    body,
+    now(),
+  ]);
+}
 
 app.post("/api/bookings/:id/start", requireAuth, h((req, res) => {
   const user = me(req);
