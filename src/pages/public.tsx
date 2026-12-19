@@ -96,7 +96,7 @@ export function Welcome() {
         <div className="stack">
           <Link className="btn btn-primary btn-block" to="/signup?intent=client">Start or join a circle</Link>
           <Link className="btn btn-ghost btn-block" to="/signup?intent=pro">I'm a service pro</Link>
-          <button className="btn btn-ghost btn-block" type="button" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already a member? Sign in</button>
+          <button className="btn btn-ghost btn-block" type="button" data-testid="open-signin" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already a member? Sign in</button>
           <button className="btn-text" type="button" onClick={() => setPanel(panel === "code" ? "none" : "code")}>Have an invite code?</button>
         </div>
         <PrivacyPromise variant="compact" />
@@ -352,6 +352,7 @@ export function Signup() {
         <Link className="back" to="/">Back</Link>
         <h1>{intent === "pro" ? "Set up your business" : intent === "client" ? "Start or join a circle" : `Join ${brand.name}`}</h1>
         <p className="tagline">{intent === "client" ? "Create an account, then start a circle with people you know, or join one you were invited to." : brand.tagline}</p>
+        <p className="small muted">{role === "sitter" ? "Pro accounts stay separate from member accounts." : "Member accounts can start circles and invite friends."}</p>
         {!intent && (
           <div className="role-pick">
             <button type="button" className={role === "parent" ? "on" : ""} onClick={() => setRole("parent")}>I'm a member</button>
@@ -706,7 +707,7 @@ export function StartPage() {
     <div className="stack-lg">
       <header className="page-head">
         <h1>{member ? "Join a circle, or start one" : "Join a circle"}</h1>
-        <p className="muted">A circle is your people — neighbors, school, church, friends, or family — passing along the helpers they trust. You can be in as many circles, as you have in real life.</p>
+        <p className="muted">A circle is your people — neighbors, school, church, friends, or family — passing along the helpers they trust. You can be in as many circles as you have in real life.</p>
       </header>
       <form className="stack" onSubmit={submit}>
         <label className="field"><span>Invite code</span><input value={code} onChange={(event) => setCode(event.target.value)} placeholder="NOBLE" required /></label>

@@ -687,14 +687,18 @@ platform.post("/vouches", h((req, res) => {
   const clubId = requiredText(body.clubId, "Circle", 40);
   const providerId = requiredText(body.providerId, "Provider", 40);
   const text = requiredText(body.body, "Vouch", 500);
+  const sentiment = String(body.priceSentiment ?? "").trim().toLowerCase();
+  if (sentiment && !["fair", "great", "high"].includes(sentiment)) {
+    throw new HttpError(400, "Pick Fair, Great, or High.");
+  }
   if (!isMember(user.id, clubId) || !isProvider(providerId, clubId)) {
     throw new HttpError(403, "You can vouch for providers in your circles.");
   }
   run(
-    `INSERT INTO vouches (id, club_id, voucher_id, provider_id, body, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(voucher_id, provider_id, club_id) DO UPDATE SET body = excluded.body`,
-    [uid("vouch"), clubId, user.id, providerId, text, now()],
+    `INSERT INTO vouches (id, club_id, voucher_id, provider_id, body, created_at, price_sentiment)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(voucher_id, provider_id, club_id) DO UPDATE SET body = excluded.body, price_sentiment = excluded.price_sentiment`,
+    [uid("vouch"), clubId, user.id, providerId, text, now(), sentiment || null],
   );
   notify(providerId, `${user.name} vouched for you.`, `/sitters/${providerId}`);
   res.status(201).json({ ok: true });

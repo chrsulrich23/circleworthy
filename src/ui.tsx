@@ -289,7 +289,7 @@ export function PrivacyPromise({ variant = "banner" }: { variant?: "banner" | "c
       </span>
       <span className="privacy-copy">
         <strong>Your privacy comes first.</strong>{" "}
-        <span>CircleWorthy never sells anyone&apos;s information to anyone.</span>
+        <span>CircleWorthy never sells your information.</span>
       </span>
     </aside>
   );

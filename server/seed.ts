@@ -3,6 +3,7 @@ import { brand } from "../shared/brand.ts";
 import { catalog } from "../shared/catalog.ts";
 import { demoAccounts, demoPassword } from "../shared/demo.ts";
 import { ensureCircleGroups, syncCatalog } from "./catalog.ts";
+import { ensureScale } from "./seed-scale.ts";
 import { all, clearAllTables, get, run, transaction } from "./db.ts";
 import { hashPassword, notify } from "./lib.ts";
 
@@ -810,7 +811,7 @@ export function seed() {
       ],
     );
 
-    notify("usr_chris", "Sarah Bennett is confirmed for Friday. The job sheet is ready.", "/bookings/book_sarah_chris");
+    notify("usr_chris", "Sarah Bennett is confirmed. The job sheet is ready.", "/bookings/book_sarah_chris");
     notify("usr_chris", "Jess's visit is paid and waiting on your review.", "/bookings/book_jess_chris");
     notify("usr_chris", "Bob asked the neighbors for a birthday sitter.", "/clubs/club_east");
     notify("usr_sarah", "Maya Alvarez posted an open job for Saturday evening.", "/bookings/book_open_maya");
@@ -1155,6 +1156,7 @@ export function seed() {
   ensureCareGallery();
   ensureShowcase();
   ensureOvernightVouches();
+  ensureScale();
 }
 
 function ensureOvernightVouches() {

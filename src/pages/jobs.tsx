@@ -12,12 +12,13 @@ import { PhotoGrid } from "../gallery";
 import { resizePhoto } from "../photo";
 import { RouteStatus, StillVouchCard } from "../pro-demo";
 import { Avatar, ErrorNote, Splash, StarPicker, Stars, StatusPill, messageOf, useTitle } from "../ui";
+import { VouchForm } from "../vouch-form";
 
 const steps = ["requested", "confirmed", "in_progress", "completed", "paid", "reviewed"];
 
 export function JobsPage() {
-  useTitle("Jobs");
   const { user } = useAuth();
+  useTitle(user?.role === "sitter" ? "Jobs" : "Bookings");
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [offerings, setOfferings] = useState<Booking[]>([]);
   const [clubs, setClubs] = useState<ClubSummary[]>([]);
@@ -109,10 +110,12 @@ export function JobsPage() {
 }
 
 function JobLink({ booking }: { booking: Booking }) {
+  const { user } = useAuth();
+  const other = user?.role === "sitter" ? booking.parent.name : booking.provider?.name || "Open job";
   return (
     <Link className="card-link" to={`/bookings/${booking.id}`}>
       <span>
-        <strong>{formatDate(booking.date)} · {booking.provider?.name || booking.parent.name}</strong>
+        <strong>{formatDate(booking.date)} · {other}</strong>
         <span className="muted small job-meta">{statusLabel(booking.status)} · {chargeLabel(booking)}</span>
         <span className="muted small job-when">{formatTime(booking.startTime)}–{formatTime(booking.endTime)}</span>
         {areaPhrase(booking) && <span className="job-area small" data-testid="job-area">{areaPhrase(booking)}</span>}
@@ -177,7 +180,7 @@ export function JobSheet() {
     return (
       <div className="stack" style={{ padding: 16 }}>
         {error ? <ErrorNote error={error} /> : <Splash />}
-        {error && <Link to="/bookings">Jobs</Link>}
+        {error && <Link to="/bookings">{user.role === "sitter" ? "Jobs" : "Bookings"}</Link>}
       </div>
     );
   }
@@ -192,7 +195,7 @@ export function JobSheet() {
 
   return (
     <div className="stack-lg" data-testid="job-sheet">
-      <Link className="back" to="/bookings">Jobs</Link>
+      <Link className="back" to="/bookings">{user.role === "sitter" ? "Jobs" : "Bookings"}</Link>
       <header className="page-head">
         <p className="kicker">Job sheet · {booking.categoryName}</p>
         <h1>{formatDate(booking.date)}</h1>
@@ -347,6 +350,34 @@ export function JobSheet() {
           <label className="field"><span>Tip amount</span><input inputMode="decimal" value={tip} onChange={(event) => setTip(event.target.value)} /></label>
           <button className="btn btn-ghost" disabled={busy}>Send tip</button>
         </form>
+      )}
+      {parent && booking.provider && ["completed", "paid", "reviewed"].includes(booking.status) && (
+        <section className="card stack" style={{ padding: 16 }} data-testid="job-wrap">
+          <p className="preview-label">Preview</p>
+          <h2>Job completed</h2>
+          <p className="muted small">Close the loop after the work wraps. A yes opens a vouch.</p>
+          {booking.wrap?.completed === 1 ? (
+            <p className="success">You marked this job completed.</p>
+          ) : (
+            <div className="row">
+              <button className="btn btn-primary" type="button" data-testid="job-completed-yes" onClick={async () => {
+                await api(`/api/bookings/${booking.id}/wrap`, { body: { completed: true } });
+                load();
+              }}>
+                Yes, job completed
+              </button>
+              <button className="btn btn-ghost" type="button" onClick={async () => {
+                await api(`/api/bookings/${booking.id}/wrap`, { body: { completed: false } });
+                load();
+              }}>
+                Not yet
+              </button>
+            </div>
+          )}
+          {booking.wrap?.completed === 1 && booking.clubId && (
+            <VouchForm clubId={booking.clubId} providerId={booking.provider.id} providerName={booking.provider.name} onDone={load} />
+          )}
+        </section>
       )}
       {parent && booking.provider && (
         <StillVouchCard
