@@ -28,6 +28,8 @@ export async function assertProfilePrivacyUi(page: Page, uiBase: string, apiBase
 
   await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
   await page.waitForSelector("[data-testid='member-since']");
+  const profilePrivacyBanners = await page.$$("[data-testid='privacy-promise']");
+  assert(profilePrivacyBanners.length === 0, "profile does not repeat the privacy promise banner");
   const profileSince = await page.$eval("[data-testid='member-since']", (node) => node.textContent || "");
   assert(/^Member since [A-Z][a-z]{2} \d{4}$/.test(profileSince.trim()), `profile shows member since, saw ${profileSince}`);
   await page.waitForSelector("[data-testid='kids-toggle']");
