@@ -44,6 +44,24 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
   assert(overflow.body <= overflow.client + 1, `${label}: body has horizontal overflow (${overflow.body} > ${overflow.client})`);
 }
 
+const approvedHeroCopy = "Friends you trust. Pros they recommend.";
+const retiredHeroCopy = [
+  "The people your friends already trust.",
+  "Help from people you trust",
+  "Your people, sharing the pros they trust",
+  "The people you know, passing along the pros they trust.",
+];
+
+async function assertHeroCopy(page: Page, selector: string, label: string) {
+  await page.waitForSelector(selector);
+  const text = await page.$eval(selector, (node) => node.textContent || "");
+  assert(text.includes(approvedHeroCopy), `${label}: shows approved hero copy, saw ${text}`);
+  for (const retired of retiredHeroCopy) {
+    assert(!text.includes(retired), `${label}: retired hero copy is gone (${retired}), saw ${text}`);
+  }
+  assert(!/your people/i.test(text), `${label}: your people pitch is gone, saw ${text}`);
+}
+
 async function assertPrivacyPromiseCopy(page: Page, label: string) {
   await page.waitForSelector("[data-testid='privacy-promise']");
   const notes = await page.$$eval("[data-testid='privacy-promise']", (nodes) =>
@@ -283,6 +301,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(uiBase, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='welcome']");
+    await assertHeroCopy(page, "[data-testid='welcome']", "welcome");
     await assertPrivacyPromiseCopy(page, "welcome");
     await assertNoHorizontalOverflow(page, "desktop welcome privacy note");
     await page.click("[data-testid='open-signin']");
@@ -298,6 +317,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     }
     await page.waitForSelector("[data-testid='circle-ring']");
     await page.evaluate("document.fonts.ready");
+    await assertHeroCopy(page, "[data-testid='client-home'] .page-head-home", "member home");
     await assertPrivacyPromiseCopy(page, "member home");
     await assertNoOverlapNodes(page, "[data-testid='circle-cluster']", "desktop home");
     await assertUniformSpacedRings(page, "[data-testid='circle-cluster']", "desktop home");
@@ -424,6 +444,7 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.evaluate(() => localStorage.removeItem("reliakin.token"));
     await page.goto(uiBase, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='welcome']");
+    await assertHeroCopy(page, "[data-testid='welcome']", "signed-out welcome");
     await assertPrivacyPromiseCopy(page, "signed-out welcome");
     await page.click("[data-testid='open-signin']");
     await page.waitForSelector("input[type='email']");
@@ -437,6 +458,7 @@ export async function assertCircleClusterUi(apiBase: string) {
       await skipSitter.click();
     }
     await page.goto(`${uiBase}/home`, { waitUntil: "networkidle0" });
+    await assertHeroCopy(page, "[data-testid='provider-home'] .page-head-home", "pro home");
     await assertPrivacyPromiseCopy(page, "pro home");
     const repairCalls: string[] = [];
     page.on("request", (request) => {

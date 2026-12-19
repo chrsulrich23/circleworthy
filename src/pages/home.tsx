@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { brand } from "../../shared/brand";
 import { circleTone } from "../../shared/circle-color";
 import { useAuth } from "../auth";
 import type { Booking, User } from "../types";
@@ -102,7 +101,7 @@ export function Home() {
           <h1>Hello, {user.name.split(" ")[0]}</h1>
           <p className="row" style={{ gap: 8 }}>
             <RoleBadge role={user.role} />
-            <span className="muted">{provider ? brand.tagline : "The people you know, passing along the pros they trust."}</span>
+            <span className="muted">Friends you trust. Pros they recommend.</span>
           </p>
         </div>
         {!provider && primaryClub && (
