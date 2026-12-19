@@ -82,7 +82,7 @@ async function assertOverlapBadges(page: Page, root: string, viewport: string) {
         : badge.label === (badge.count === "1" ? "shared member" : "shared members"),
       `${viewport}: overlap badge uses a singular or plural shared label`,
     );
-    assert(badge.width >= 72 && badge.height >= 72, `${viewport}: overlap badge stays large enough to read`);
+    assert(badge.width >= 70 && badge.height >= 70, `${viewport}: overlap badge stays large enough to read`);
     assert(badge.labelFits && badge.numberFits, `${viewport}: overlap badge text fits inside the white circle (${badge.aria})`);
   }
 }

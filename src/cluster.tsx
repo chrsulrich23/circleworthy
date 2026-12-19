@@ -276,7 +276,7 @@ function placeOverlapNodes(
       y: (left.cy + right.cy) / 2,
     }];
   });
-  const minDist = 86;
+  const minDist = 80;
   for (let step = 0; step < 24; step += 1) {
     for (let i = 0; i < nodes.length; i += 1) {
       for (let j = i + 1; j < nodes.length; j += 1) {

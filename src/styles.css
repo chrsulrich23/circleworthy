@@ -394,8 +394,8 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .overlap-node {
   position: absolute;
   z-index: 6;
-  width: 80px;
-  height: 80px;
+  width: 72px;
+  height: 72px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   border: 2px solid #15343D;
@@ -404,9 +404,13 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 7px 6px;
+  padding: 6px 4px;
   overflow: hidden;
   box-shadow: 0 4px 12px rgba(21, 52, 61, 0.18);
+}
+.overlap-node[data-kind="members"] {
+  width: 80px;
+  height: 80px;
 }
 .overlap-node.on { background: #15343D; color: #FFFFFF; }
 .overlap-node.on .overlap-face { background: #EAF1F3; color: #15343D; }
@@ -2132,7 +2136,7 @@ button.morning-stat { cursor: pointer; }
   line-height: 1;
 }
 .overlap-count-num {
-  font-size: 1.05rem;
+  font-size: 1.08rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -2140,11 +2144,15 @@ button.morning-stat { cursor: pointer; }
 .overlap-count-label {
   display: block;
   max-width: 100%;
-  font-size: 0.56rem;
+  font-size: 0.62rem;
   font-weight: 750;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   line-height: 1.05;
   white-space: nowrap;
+}
+.overlap-node[data-kind="members"] .overlap-count-label {
+  font-size: 0.52rem;
+  letter-spacing: -0.03em;
 }
 .preview-label {
   display: inline-flex;
