@@ -650,6 +650,7 @@ export function migrate() {
   ensureColumn("home_history", "permit_status", "TEXT");
   ensureColumn("vouches", "verified_at", "TEXT");
   ensureColumn("vouches", "price_sentiment", "TEXT");
+  ensureColumn("vouches", "tags_json", "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn("activity", "read_at", "TEXT");
   ensureColumn("users", "last_active_at", "TEXT");
   ensureColumn("users", "license_type", "TEXT");

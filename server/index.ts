@@ -13,6 +13,7 @@ import {
 } from "../shared/circle-area.ts";
 import { ageInYears } from "../shared/age.ts";
 import { brand } from "../shared/brand.ts";
+import { parseVouchTags, rollupVouchTags, type VouchTag } from "../shared/vouch.ts";
 import { joinPersonName, splitPersonName } from "../shared/member-name.ts";
 import { categoryBySlug, cleanSubServices } from "../shared/catalog.ts";
 import { normalizePricingMode, priceHeadline } from "../shared/price.ts";
@@ -1380,7 +1381,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
       });
   const providerSource = agents && club.parent_club_id ? loadClub(club.parent_club_id) : club;
   const recommendedBy = privateClub(providerSource.kind) ? providerSource.business_name || providerSource.name : null;
-  const vouchesByProvider = new Map<string, { name: string; body: string; mine: boolean; priceSentiment?: string | null }[]>();
+  const vouchesByProvider = new Map<string, { name: string; body: string; mine: boolean; priceSentiment?: string | null; tags: VouchTag[] }[]>();
   const myVouches = new Set(
     all<{ provider_id: string }>("SELECT provider_id FROM vouches WHERE club_id = ? AND voucher_id = ?", [
       providerSource.id,
@@ -1388,8 +1389,8 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
     ]).map((row) => row.provider_id),
   );
   if (!proViewer) {
-    for (const vouch of all<{ provider_id: string; voucher_id: string; body: string; name: string; role: string; short_name_only: number; price_sentiment: string | null }>(
-      `SELECT v.provider_id, v.voucher_id, v.body, v.price_sentiment, u.name, u.role, u.short_name_only
+    for (const vouch of all<{ provider_id: string; voucher_id: string; body: string; name: string; role: string; short_name_only: number; price_sentiment: string | null; tags_json: string | null }>(
+      `SELECT v.provider_id, v.voucher_id, v.body, v.price_sentiment, v.tags_json, u.name, u.role, u.short_name_only
        FROM vouches v JOIN users u ON u.id = v.voucher_id
        WHERE v.club_id = ?
        ORDER BY v.created_at DESC`,
@@ -1401,6 +1402,7 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
           ? "A circle member"
           : shownMemberName(user.id, { id: vouch.voucher_id, name: vouch.name, role: vouch.role, short_name_only: vouch.short_name_only }),
         priceSentiment: vouch.price_sentiment,
+        tags: parseVouchTags(vouch.tags_json),
         body: vouch.body,
         mine: vouch.voucher_id === user.id,
       });
@@ -1539,6 +1541,12 @@ app.get("/api/clubs/:id", requireAuth, h((req, res) => {
           : "another circle"
         : null,
     vouches: vouchesByProvider.get(row.id) ?? [],
+    vouchTags: rollupVouchTags([
+      ...(parentViewer ? trustFor(row.id, user.id).vouches.map((vouch) => vouch.tags) : []),
+      ...(privateClub(providerSource.kind) || !parentViewer
+        ? (vouchesByProvider.get(row.id) ?? []).map((vouch) => vouch.tags)
+        : []),
+    ]),
     vouchedByMe: myVouches.has(row.id),
     stillVouch: parentViewer ? stillVouchState(user.id, row.id) : null,
     priceGap: parentViewer ? priceGapFlag(row.id, user.id) : false,
@@ -3090,6 +3098,7 @@ app.get("/api/search", requireAuth, h((req, res) => {
       clubs: seen.circles,
       otherCircleCount: seen.otherCircleCount,
       vouchedBy: trust.vouches[0]?.name ?? null,
+      vouchTags: trust.vouchTags,
       stillVouch: user.role === "parent" ? stillVouchState(user.id, row.id) : null,
       priceGap: user.role === "parent" ? priceGapFlag(row.id, user.id) : false,
       lastActiveAt: lastActiveAt(row.id),
@@ -3233,17 +3242,20 @@ app.get("/api/sitters/:id", requireAuth, h((req, res) => {
     added: row.added === 1,
   }));
   const base = userDto(sitter, user.id === sitter.id ? "self" : "card");
+  const trust = trustFor(sitter.id, user.id);
   const sitterView = {
     ...(user.id !== sitter.id && shared.length ? { ...base, phone: sitter.phone } : base),
     ...licenseDetails(sitter),
     coverage: coverageFor(storedArea(sitter.service_area_json), user),
+    vouchTags: trust.vouchTags,
   };
   res.json({
     sitter: sitterView,
     availability,
     reviews,
     services: servicesOf(sitter.id),
-    trust: trustFor(sitter.id, user.id),
+    trust,
+    vouchTags: trust.vouchTags,
     sharedClubs: shared,
     otherCircleCount: seen.otherCircleCount,
     viewerClubs,

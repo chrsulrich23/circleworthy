@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { brand } from "../shared/brand.ts";
+import { parseVouchTags } from "../shared/vouch.ts";
 import { categoryBySlug, cleanSubServices, profileFields, readDetails, validateFields } from "../shared/catalog.ts";
 import { all, get, run, uid, now, changed } from "./db.ts";
 import { appleClientSecret, appleReady, verifyAppleIdentityToken } from "./apple.ts";
@@ -696,14 +697,15 @@ platform.post("/vouches", h((req, res) => {
   if (sentiment && !["fair", "great", "high"].includes(sentiment)) {
     throw new HttpError(400, "Pick Fair, Great, or High.");
   }
+  const tags = parseVouchTags(body.tags);
   if (!isMember(user.id, clubId) || !isProvider(providerId, clubId)) {
     throw new HttpError(403, "You can vouch for providers in your circles.");
   }
   run(
-    `INSERT INTO vouches (id, club_id, voucher_id, provider_id, body, created_at, price_sentiment)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(voucher_id, provider_id, club_id) DO UPDATE SET body = excluded.body, price_sentiment = excluded.price_sentiment`,
-    [uid("vouch"), clubId, user.id, providerId, text, now(), sentiment || null],
+    `INSERT INTO vouches (id, club_id, voucher_id, provider_id, body, created_at, price_sentiment, tags_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(voucher_id, provider_id, club_id) DO UPDATE SET body = excluded.body, price_sentiment = excluded.price_sentiment, tags_json = excluded.tags_json`,
+    [uid("vouch"), clubId, user.id, providerId, text, now(), sentiment || null, JSON.stringify(tags)],
   );
   notify(providerId, `${circleFacingName(user)} vouched for you.`, `/sitters/${providerId}`);
   res.status(201).json({ ok: true });

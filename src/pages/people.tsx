@@ -24,8 +24,8 @@ import { SocialLinks, TrustLine } from "../trust";
 import { CredentialEditor } from "../credentials";
 import { AccessDenied, Avatar, ErrorNote, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
 import { RoleBadge } from "../role-badge";
-import { VouchForm } from "../vouch-form";
-import { priceSentimentLabel } from "../../shared/vouch";
+import { ProVouchBadges, VouchForm, VouchTagLine } from "../vouch-form";
+import { priceSentimentLabel, type VouchTag, type VouchTagRollup } from "../../shared/vouch";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
 import { PermitLookup } from "../permit-lookup";
 import { formatPublicMemberName, splitPersonName } from "../../shared/member-name";
@@ -266,7 +266,7 @@ export function SearchPage() {
 }
 
 type SitterPayload = {
-  sitter: User & { phone?: string | null; coverage?: "in" | "out" | "unknown" };
+  sitter: User & { phone?: string | null; coverage?: "in" | "out" | "unknown"; vouchTags?: VouchTagRollup[] };
   availability: { id: string; day: number; startTime: string; endTime: string }[];
   reviews: { id: string; stars: number; body: string; createdAt: string; authorName: string; photoUrl?: string | null }[];
   gallery?: { id: string; photoUrl: string; caption?: string | null; kind?: string }[];
@@ -275,7 +275,8 @@ type SitterPayload = {
   sharedClubs: { id: string; name: string; note?: string | null; sharedFrom?: string | null }[];
   otherCircleCount?: number;
   viewerClubs: { id: string; name: string; category?: string; kind?: string; isAdmin?: boolean; added: boolean }[];
-  trust?: { friendsUsed: { id: string; name: string }[]; vouches: { id: string; body: string; name: string; club: string; priceSentiment?: string | null }[] };
+  trust?: { friendsUsed: { id: string; name: string }[]; vouches: { id: string; body: string; name: string; club: string; priceSentiment?: string | null; tags?: VouchTag[] }[]; vouchTags?: VouchTagRollup[] };
+  vouchTags?: VouchTagRollup[];
   priceGap?: boolean;
   stillVouch?: StillVouch | null;
   services?: { category: string; name: string; rateCents: number | null; rateLabel?: string; subServices?: string[]; profile?: Record<string, string | number | boolean> }[];
@@ -383,6 +384,7 @@ export function SitterPage() {
         <div style={{ minWidth: 0 }}>
           <h1>{sitter.name}</h1>
           {sitter.topPro && <TopProBadge />}
+          <ProVouchBadges tags={sitter.vouchTags ?? data.vouchTags ?? data.trust?.vouchTags} />
           {!sitter.careOnly && sitter.companyName && <p className="company-name" data-testid="company-name">{sitter.companyName}</p>}
           <p className="muted">{sitter.city}{sitter.age ? ` · ${sitter.age}` : ""}</p>
           {memberSinceLabel(sitter.createdAt) && (
@@ -473,7 +475,7 @@ export function SitterPage() {
         <p className="notice">Friends who already paid {sitter.name}: {data.trust?.friendsUsed.map((friend) => friend.name).join(", ")}.</p>
       )}
       {(data.trust?.vouches ?? []).map((vouch) => (
-        <p key={vouch.id} className="notice">Vouched by {vouch.name} · {vouch.club} — {vouch.body}{vouch.priceSentiment ? ` · ${priceSentimentLabel(vouch.priceSentiment)}` : ""}</p>
+        <p key={vouch.id} className="notice">Vouched by {vouch.name} · {vouch.club} — {vouch.body}{vouch.priceSentiment ? ` · ${priceSentimentLabel(vouch.priceSentiment)}` : ""}{vouch.tags?.length ? <> · <VouchTagLine tags={vouch.tags} /></> : null}</p>
       ))}
       {user?.role === "parent" && data.sharedClubs[0] && (
         <VouchForm clubId={data.sharedClubs[0].id} providerId={sitter.id} providerName={sitter.name} onDone={load} />
