@@ -185,6 +185,7 @@ export type CirclePro = {
   companyName?: string | null;
   service?: string | null;
   topPro?: boolean;
+  vouchCount?: number;
 };
 
 export type ClubSummary = {

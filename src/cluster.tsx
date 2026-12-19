@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link } from "react-router-dom";
 import { circleColorKey, circleTone } from "../shared/circle-color";
 import { circleAreaLabel } from "../shared/circle-area";
-import { overlapBadgeCopy, overlapHasShare } from "../shared/overlap-badge";
+import { sharedCirclesLabel, sharedProsAcrossCircles, sharedProsCountLabel } from "../shared/shared-pros";
 import { AreaBadge, TopProBadge } from "./ui";
 import { RoleBadge } from "./role-badge";
 
@@ -12,6 +12,7 @@ export type ClusterPro = {
   companyName?: string | null;
   service?: string | null;
   topPro?: boolean;
+  vouchCount?: number;
 };
 
 export type ClusterCircle = {
@@ -36,7 +37,6 @@ export type ClusterOverlap = {
 };
 
 type Box = { cx: number; cy: number; d: number; nx: number; ny: number };
-type Placed = { circle: ClusterCircle; index: number; box: Box };
 
 function initials(name: string) {
   return name
@@ -112,7 +112,7 @@ function arrange(circles: ClusterCircle[], overlaps: ClusterOverlap[], columns: 
 }
 
 function layout(count: number, width: number, canCreate: boolean, scales: number[] = []) {
-  const pad = 14;
+  const pad = 16;
   const n = Math.min(8, Math.max(0, count));
   const plusD = 88;
   if (n === 0) {
@@ -121,43 +121,32 @@ function layout(count: number, width: number, canCreate: boolean, scales: number
   }
   const cols = n === 1 ? 1 : n <= 6 ? 2 : width < 760 ? 2 : 3;
   const usedCols = Math.min(cols, n);
-  const ratio = n <= 3 ? 0.68 : 0.8;
+  // Rings sit close enough to keep a cluster warmth, with enough gap that labels stay inside each ring.
+  const ratio = n <= 3 ? 0.88 : 0.9;
   const span = n === 3 ? 1 + ratio : 1 + Math.max(0, usedCols - 1) * ratio;
   const fit = (width - pad * 2) / span;
-  const baseD = Math.max(136, Math.min(n <= 3 ? 220 : 200, fit));
+  const baseD = Math.max(128, Math.min(n <= 3 ? 208 : 188, fit));
   const scaleOf = (index: number) => {
     const value = scales[index];
     return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 1;
   };
-  // Keep the original spacing; if a grown circle would poke past the card edge, the whole
-  // layout is scaled down uniformly at the end (which keeps every size ratio intact).
   const d = baseD;
-  const dist = d * ratio;
-  const originX = pad + d / 2;
+  const maxScale = Math.max(1, ...Array.from({ length: n }, (_, index) => scaleOf(index)));
+  const dist = d * maxScale * ratio;
+  const originX = pad + (d * maxScale) / 2;
   const rings: Box[] = [];
   if (n === 3) {
-    const y0 = pad + d / 2;
+    const y0 = pad + (d * maxScale) / 2;
     rings.push({ cx: originX, cy: y0, d, nx: 0, ny: 0 });
     rings.push({ cx: originX + dist, cy: y0, d, nx: 0, ny: 0 });
-    rings.push({ cx: originX + dist / 2, cy: y0 + dist * 0.88, d, nx: 0, ny: 0 });
+    rings.push({ cx: originX + dist / 2, cy: y0 + dist * 0.92, d, nx: 0, ny: 0 });
   } else {
     for (let index = 0; index < n; index += 1) {
       const col = index % usedCols;
       const row = Math.floor(index / usedCols);
-      rings.push({ cx: originX + col * dist, cy: pad + d / 2 + row * dist, d, nx: 0, ny: 0 });
+      rings.push({ cx: originX + col * dist, cy: pad + (d * maxScale) / 2 + row * dist, d, nx: 0, ny: 0 });
     }
   }
-  const cx = rings.reduce((sum, ring) => sum + ring.cx, 0) / rings.length;
-  const cy = rings.reduce((sum, ring) => sum + ring.cy, 0) / rings.length;
-  for (const ring of rings) {
-    const dx = ring.cx - cx;
-    const dy = ring.cy - cy;
-    const len = Math.hypot(dx, dy) || 1;
-    const nudge = n === 1 ? 0 : d * (n <= 3 ? 0.2 : 0.08);
-    ring.nx = (dx / len) * nudge;
-    ring.ny = (dy / len) * nudge;
-  }
-  // Apply each circle's own size around its centre; spacing stays based on the layout diameter.
   for (let index = 0; index < rings.length; index += 1) rings[index].d = d * scaleOf(index);
   let maxX = pad;
   let maxY = pad;
@@ -171,7 +160,7 @@ function layout(count: number, width: number, canCreate: boolean, scales: number
     if (openCell) {
       const col = n % usedCols;
       const row = Math.floor(n / usedCols);
-      plus = { cx: originX + col * dist, cy: pad + d / 2 + row * dist, d: Math.min(plusD, d * 0.78), nx: 0, ny: 0 };
+      plus = { cx: originX + col * dist, cy: pad + (d * maxScale) / 2 + row * dist, d: Math.min(plusD, d * 0.78), nx: 0, ny: 0 };
       maxX = Math.max(maxX, plus.cx + plus.d / 2);
       maxY = Math.max(maxY, plus.cy + plus.d / 2);
     } else if (maxX + 12 + plusD <= width - 6) {
@@ -209,8 +198,6 @@ function layout(count: number, width: number, canCreate: boolean, scales: number
   const edge = 6;
   const contentW = maxX - minX;
   if (contentW > width - edge * 2 && contentW > 0) {
-    // Something (usually a circle grown past 1x) sticks out: shrink everything evenly about the
-    // content centre so nothing clips and the relative circle sizes stay the same.
     const k = (width - edge * 2) / contentW;
     const ox = (minX + maxX) / 2;
     const oy = minY;
@@ -261,47 +248,6 @@ export function circleSizeScale(circle: Pick<ClusterCircle, "memberCount">) {
   return SIZE_MIN_SCALE + (SIZE_MAX_SCALE - SIZE_MIN_SCALE) * t;
 }
 
-function placeOverlapNodes(
-  overlaps: ClusterOverlap[],
-  byId: Map<string, Placed>,
-) {
-  const nodes = overlaps.flatMap((overlap) => {
-    const left = byId.get(overlap.clubs[0])?.box;
-    const right = byId.get(overlap.clubs[1])?.box;
-    if (!left || !right) return [];
-    return [{
-      key: overlap.clubs.join("|"),
-      overlap,
-      x: (left.cx + right.cx) / 2,
-      y: (left.cy + right.cy) / 2,
-    }];
-  });
-  const minDist = 80;
-  for (let step = 0; step < 24; step += 1) {
-    for (let i = 0; i < nodes.length; i += 1) {
-      for (let j = i + 1; j < nodes.length; j += 1) {
-        let dx = nodes[j].x - nodes[i].x;
-        let dy = nodes[j].y - nodes[i].y;
-        let dist = Math.hypot(dx, dy);
-        if (dist >= minDist) continue;
-        if (dist < 0.5) {
-          dx = 1;
-          dy = i % 2 === 0 ? -1 : 1;
-          dist = Math.hypot(dx, dy);
-        }
-        const push = (minDist - dist) / 2;
-        const nx = dx / dist;
-        const ny = dy / dist;
-        nodes[i].x -= nx * push;
-        nodes[i].y -= ny * push;
-        nodes[j].x += nx * push;
-        nodes[j].y += ny * push;
-      }
-    }
-  }
-  return nodes;
-}
-
 function ProLine({ pro }: { pro: ClusterPro }) {
   return (
     <Link className="preview-pro" to={`/sitters/${pro.id}`} data-testid="preview-pro">
@@ -330,6 +276,7 @@ function MemberLine({ member }: { member: { id: string; name: string } }) {
 }
 
 const PREVIEW_FOLD = 5;
+const SHARED_FOLD = 5;
 
 function useNarrowPreview() {
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches);
@@ -371,6 +318,69 @@ function FoldPreviewList<T extends { id: string }>({
   );
 }
 
+function SharedProsStrip({ circles }: { circles: ClusterCircle[] }) {
+  const shared = sharedProsAcrossCircles(circles);
+  const narrow = useNarrowPreview();
+  const [open, setOpen] = useState(false);
+  if (shared.length === 0) return null;
+  const fold = narrow && shared.length > SHARED_FOLD;
+  const shown = fold && !open ? shared.slice(0, SHARED_FOLD) : shared;
+  return (
+    <section className="shared-pros-strip" data-testid="shared-pros-strip">
+      <div className="shared-pros-head">
+        <h3>Shared across your circles</h3>
+        <span className="shared-pros-count" data-testid="shared-pros-count">{sharedProsCountLabel(shared.length)}</span>
+      </div>
+      <div className="shared-pros-list">
+        {shown.map((pro) => {
+          const trade = pro.service || pro.companyName || "";
+          const names = pro.circles.map((circle) => circle.name).join(" · ");
+          return (
+            <Link
+              key={pro.id}
+              className="shared-pro-item"
+              to={`/sitters/${pro.id}`}
+              data-testid="shared-pro-item"
+              data-pro={pro.id}
+              title={names}
+            >
+              <span className="overlap-face" aria-hidden="true">{initials(pro.name)}</span>
+              <span className="shared-pro-copy">
+                <strong>{trade ? `${pro.name} · ${trade}` : pro.name}</strong>
+                <span className="shared-pro-meta">
+                  <span className="shared-pro-dots" aria-hidden="true">
+                    {pro.circles.map((circle) => (
+                      <span
+                        key={circle.id}
+                        className="tone-dot"
+                        data-testid="shared-pro-dot"
+                        data-circle={circle.id}
+                        style={{ background: circleTone(circle.id, circle.color).stroke }}
+                      />
+                    ))}
+                  </span>
+                  <span>{sharedCirclesLabel(pro.circles.length)}</span>
+                </span>
+                <span className="shared-pro-names">{names}</span>
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+      {fold && (
+        <button
+          className="btn btn-ghost preview-fold"
+          type="button"
+          data-testid="shared-pros-more"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? "Show fewer" : `Show all (${shared.length})`}
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function CircleCluster({
   circles,
   overlaps,
@@ -388,7 +398,6 @@ export function CircleCluster({
   const [width, setWidth] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(min-width: 960px)").matches ? 960 : 360,
   );
-  const [openKey, setOpenKey] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   useEffect(() => {
@@ -409,18 +418,10 @@ export function CircleCluster({
   const shown = arrange(circles.slice(0, 8), overlaps, columns);
   const scales = shown.map((circle) => circleSizeScale(circle));
   const placed = layout(shown.length, width, canCreate, scales);
-  const byId = new Map(shown.map((circle, index) => [circle.id, { circle, index, box: placed.rings[index] } satisfies Placed]));
-  const visibleOverlaps = directOpen
-    ? []
-    : overlaps
-        .filter((overlap) => byId.has(overlap.clubs[0]) && byId.has(overlap.clubs[1]) && overlapHasShare(overlap))
-        .slice(0, 6);
-  const open = visibleOverlaps.find((overlap) => overlap.clubs.join("|") === openKey) ?? null;
   const previewId = directOpen ? null : pinnedId ?? (tapMode ? null : hoverId);
   const preview = previewId ? shown.find((circle) => circle.id === previewId) ?? null : null;
   const lit = new Set<string>();
   if (preview) lit.add(preview.id);
-  else if (open) for (const id of open.clubs) lit.add(id);
 
   function clearLeave() {
     if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
@@ -430,7 +431,6 @@ export function CircleCluster({
   function armHover(id: string) {
     if (tapMode) return;
     clearLeave();
-    setOpenKey(null);
     setPinnedId(null);
     setHoverId(id);
   }
@@ -444,20 +444,12 @@ export function CircleCluster({
   function toggleCircle(id: string) {
     clearLeave();
     setHoverId(null);
-    setOpenKey(null);
     setPinnedId((current) => (current === id ? null : id));
   }
 
-  function toggleOverlap(key: string) {
-    clearLeave();
-    setHoverId(null);
-    setPinnedId(null);
-    setOpenKey((current) => (current === key ? null : key));
-  }
-
   useEffect(() => {
-    if (pinnedId || openKey) panelRef.current?.scrollIntoView({ block: "end" });
-  }, [pinnedId, openKey, preview?.id]);
+    if (pinnedId) panelRef.current?.scrollIntoView({ block: "end" });
+  }, [pinnedId, preview?.id]);
 
   return (
     <section className="cluster-card" data-testid="circle-cluster">
@@ -473,8 +465,9 @@ export function CircleCluster({
           const customerBit = typeof customers === "number" ? `, ${customerPhrase(customers)}` : "";
           const base = countLine(circle);
           const label = `${circle.name}${base ? `, ${base}` : ""}${customerBit}${unread > 0 ? `, ${unread} new` : ""}`;
+          const selected = preview?.id === circle.id;
           const copy = (
-            <span className="ring-copy" style={{ transform: `translate(${box.nx}px, ${box.ny}px)` }}>
+            <span className="ring-copy">
               <span className="ring-name">{circle.name}</span>
               <span className="ring-meta">{countLine(circle)}</span>
             </span>
@@ -488,7 +481,7 @@ export function CircleCluster({
               {tapMode ? (
                 <button
                   type="button"
-                  className="ring"
+                  className={selected ? "ring on" : "ring"}
                   style={style}
                   data-testid="circle-ring"
                   data-circle={circle.id}
@@ -496,7 +489,7 @@ export function CircleCluster({
                   data-unread={unread}
                   data-scale={(scales[index] ?? 1).toFixed(3)}
                   aria-label={label}
-                  aria-expanded={preview?.id === circle.id}
+                  aria-expanded={selected}
                   onClick={() => toggleCircle(circle.id)}
                 >
                   {copy}
@@ -542,28 +535,6 @@ export function CircleCluster({
             </span>
           );
         })}
-        {placeOverlapNodes(visibleOverlaps, byId).map((node) => {
-          const badge = overlapBadgeCopy(node.overlap);
-          return (
-            <button
-              key={node.key}
-              type="button"
-              className={openKey === node.key ? "overlap-node on" : "overlap-node"}
-              style={{ left: node.x, top: node.y }}
-              data-testid="overlap-node"
-              data-kind={badge.kind}
-              data-count={badge.count}
-              aria-label={badge.aria}
-              aria-expanded={openKey === node.key}
-              onClick={() => toggleOverlap(node.key)}
-            >
-              <span className="overlap-count">
-                <span className="overlap-count-num">{badge.count}</span>
-                <span className="overlap-count-label">{badge.label}</span>
-              </span>
-            </button>
-          );
-        })}
         {canCreate && placed.plus && (
           <Link
             className="ring ring-new"
@@ -582,60 +553,46 @@ export function CircleCluster({
           </Link>
         )}
       </div>
-      {(preview || open) && (
+      {preview && (
         <div ref={panelRef} className="cluster-panel">
-          {preview && (
-            <div
-              className="circle-preview"
-              data-testid="circle-preview"
-              data-circle={preview.id}
-              data-color={circleColorKey(preview.id, preview.color)}
-              style={{ ["--accent" as string]: circleTone(preview.id, preview.color).stroke } as CSSProperties}
-              onMouseEnter={() => armHover(preview.id)}
-              onMouseLeave={scheduleLeave}
-            >
-              <div className="spread">
-                <strong>{preview.name}</strong>
-                <Link className="btn btn-primary" to={`/clubs/${preview.id}`} data-testid="open-circle">Open circle</Link>
-              </div>
-              <AreaBadge area={circleAreaLabel(preview.area, preview.city)} />
-              <div className="circle-preview-list">
-                <h3 className="preview-heading" data-testid="preview-pros-heading">Pros</h3>
-                <FoldPreviewList
-                  items={preview.pros ?? []}
-                  resetKey={`${preview.id}-pros`}
-                  testId="preview-pros-more"
-                  render={(pro) => <ProLine key={pro.id} pro={pro} />}
-                />
-                {(preview.pros ?? []).length === 0 && <p className="muted">No pros in this circle yet.</p>}
-                <h3 className="preview-heading" data-testid="preview-members-heading">Members</h3>
-                <FoldPreviewList
-                  items={preview.members ?? []}
-                  resetKey={`${preview.id}-members`}
-                  testId="preview-members-more"
-                  render={(member) => <MemberLine key={member.id} member={member} />}
-                />
-                {(preview.members ?? []).length === 0 && (
-                  <p className="muted">{preview.memberCount == null ? "Private member list" : "No members listed for this circle."}</p>
-                )}
-              </div>
+          <div
+            className="circle-preview"
+            data-testid="circle-preview"
+            data-circle={preview.id}
+            data-color={circleColorKey(preview.id, preview.color)}
+            style={{ ["--accent" as string]: circleTone(preview.id, preview.color).stroke } as CSSProperties}
+            onMouseEnter={() => armHover(preview.id)}
+            onMouseLeave={scheduleLeave}
+          >
+            <div className="spread">
+              <strong>{preview.name}</strong>
+              <Link className="btn btn-primary" to={`/clubs/${preview.id}`} data-testid="open-circle">Open circle</Link>
             </div>
-          )}
-          {open && !preview && (
-            <div className="overlap-panel" data-testid="overlap-panel" onMouseEnter={clearLeave} onMouseLeave={scheduleLeave}>
-              <h3>
-                {byId.get(open.clubs[0])?.circle.name} and {byId.get(open.clubs[1])?.circle.name}
-              </h3>
-              <h3 className="preview-heading">Shared pros</h3>
-              {open.pros.map((pro) => <ProLine key={pro.id} pro={pro} />)}
-              {open.pros.length === 0 && <p className="muted">No shared pros in this overlap.</p>}
-              <h3 className="preview-heading">Shared members</h3>
-              {(open.members ?? []).map((member) => <MemberLine key={member.id} member={member} />)}
-              {(open.members ?? []).length === 0 && <p className="muted">No shared members listed for this overlap.</p>}
+            <AreaBadge area={circleAreaLabel(preview.area, preview.city)} />
+            <div className="circle-preview-list">
+              <h3 className="preview-heading" data-testid="preview-pros-heading">Pros</h3>
+              <FoldPreviewList
+                items={preview.pros ?? []}
+                resetKey={`${preview.id}-pros`}
+                testId="preview-pros-more"
+                render={(pro) => <ProLine key={pro.id} pro={pro} />}
+              />
+              {(preview.pros ?? []).length === 0 && <p className="muted">No pros in this circle yet.</p>}
+              <h3 className="preview-heading" data-testid="preview-members-heading">Members</h3>
+              <FoldPreviewList
+                items={preview.members ?? []}
+                resetKey={`${preview.id}-members`}
+                testId="preview-members-more"
+                render={(member) => <MemberLine key={member.id} member={member} />}
+              />
+              {(preview.members ?? []).length === 0 && (
+                <p className="muted">{preview.memberCount == null ? "Private member list" : "No members listed for this circle."}</p>
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
+      {!directOpen && <SharedProsStrip circles={circles} />}
       {shown.length < circles.length && (
         <p className="small muted" style={{ padding: "0 8px 8px" }}>
           {circles.length - shown.length} more {circles.length - shown.length === 1 ? "circle is" : "circles are"} in the list below.

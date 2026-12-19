@@ -1531,6 +1531,7 @@ export type CircleProPreview = {
   companyName: string | null;
   service: string;
   topPro?: boolean;
+  vouchCount?: number;
 };
 
 /** Which of these pros currently show the CircleWorthy Top Pro badge. */
@@ -1760,10 +1761,32 @@ export function prosForCircles(clubIds: string[]) {
     });
     result.set(row.circle_id, list);
   }
-  const badges = topProMap([...result.values()].flatMap((list) => list.map((pro) => pro.id)));
+  const ids = [...result.values()].flatMap((list) => list.map((pro) => pro.id));
+  const badges = topProMap(ids);
+  const vouchCounts = vouchCountMap(ids, clubIds);
   for (const list of result.values()) {
-    for (const pro of list) pro.topPro = badges.get(pro.id) === true;
+    for (const pro of list) {
+      pro.topPro = badges.get(pro.id) === true;
+      pro.vouchCount = vouchCounts.get(pro.id) ?? 0;
+    }
   }
+  return result;
+}
+
+function vouchCountMap(providerIds: string[], clubIds: string[]) {
+  const result = new Map<string, number>();
+  const unique = [...new Set(providerIds)];
+  if (!unique.length || !clubIds.length) return result;
+  const providerMarks = unique.map(() => "?").join(", ");
+  const clubMarks = clubIds.map(() => "?").join(", ");
+  const rows = all<{ provider_id: string; n: number }>(
+    `SELECT provider_id, COUNT(*) AS n
+     FROM vouches
+     WHERE provider_id IN (${providerMarks}) AND club_id IN (${clubMarks})
+     GROUP BY provider_id`,
+    [...unique, ...clubIds],
+  );
+  for (const row of rows) result.set(row.provider_id, Number(row.n));
   return result;
 }
 

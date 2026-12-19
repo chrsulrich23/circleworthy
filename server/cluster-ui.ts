@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
-import { overlapBadgeCopy } from "../shared/overlap-badge.ts";
+import { sharedCirclesLabel, sharedProsAcrossCircles, sharedProsCountLabel } from "../shared/shared-pros.ts";
 
 function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message);
@@ -97,69 +97,114 @@ async function assertPermitLookupUi(page: Page, uiBase: string) {
   await assertNoHorizontalOverflow(page, "mobile history permits");
 }
 
-async function assertOverlapBadges(page: Page, root: string, viewport: string) {
-  const badges = await page.$$eval(`${root} [data-testid='overlap-node']`, (nodes) =>
-    nodes.map((node) => {
-      const label = node.querySelector(".overlap-count-label");
-      const num = node.querySelector(".overlap-count-num");
-      const box = node.getBoundingClientRect();
-      const labelBox = label?.getBoundingClientRect();
-      const numBox = num?.getBoundingClientRect();
-      const inset = 3;
+async function assertNoOverlapNodes(page: Page, root: string, viewport: string) {
+  const nodes = await page.$$(`${root} .overlap-node, ${root} [data-testid='overlap-node']`);
+  assert(nodes.length === 0, `${viewport}: circle rings have zero overlap-node bubbles`);
+}
+
+async function assertRingTextClear(page: Page, root: string, viewport: string) {
+  const report = await page.$eval(root, (cluster) => {
+    const rings = [...cluster.querySelectorAll("[data-testid='circle-ring']")];
+    const copies = rings.map((ring) => {
+      const name = ring.querySelector(".ring-name");
+      const meta = ring.querySelector(".ring-meta");
+      const ringBox = ring.getBoundingClientRect();
+      const nameBox = name?.getBoundingClientRect();
+      const metaBox = meta?.getBoundingClientRect();
       return {
-        aria: node.getAttribute("aria-label") || "",
-        kind: node.getAttribute("data-kind") || "",
-        count: node.getAttribute("data-count") || "",
-        label: label?.textContent || "",
-        number: num?.textContent || "",
-        width: box.width,
-        height: box.height,
-        labelFits: Boolean(
-          label &&
-            labelBox &&
-            label.scrollWidth <= label.clientWidth + 1 &&
-            labelBox.left >= box.left + inset &&
-            labelBox.right <= box.right - inset &&
-            labelBox.top >= box.top + inset &&
-            labelBox.bottom <= box.bottom - inset,
-        ),
-        numberFits: Boolean(
-          num &&
-            numBox &&
-            num.scrollWidth <= num.clientWidth + 1 &&
-            numBox.left >= box.left + inset &&
-            numBox.right <= box.right - inset &&
-            numBox.top >= box.top + inset &&
-            numBox.bottom <= box.bottom - inset,
-        ),
+        id: ring.getAttribute("data-circle") || "",
+        name: name?.textContent || "",
+        ring: { left: ringBox.left, right: ringBox.right, top: ringBox.top, bottom: ringBox.bottom, width: ringBox.width },
+        nameBox: nameBox ? { left: nameBox.left, right: nameBox.right, top: nameBox.top, bottom: nameBox.bottom } : null,
+        metaBox: metaBox ? { left: metaBox.left, right: metaBox.right, top: metaBox.top, bottom: metaBox.bottom } : null,
+        nameFits: Boolean(name && nameBox && nameBox.left >= ringBox.left + 4 && nameBox.right <= ringBox.right - 4),
+        metaFits: Boolean(!meta || (metaBox && metaBox.left >= ringBox.left + 4 && metaBox.right <= ringBox.right - 4)),
       };
-    }),
-  );
-  assert(badges.length > 0, `${viewport}: overlap badges are visible`);
-  for (const badge of badges) {
-    assert(/^\d+ shared (pro|pros|member|members)$/.test(badge.aria), `${viewport}: overlap aria-label names what is shared (${badge.aria})`);
-    assert(badge.aria === `${badge.count} ${badge.label}`, `${viewport}: overlap aria-label matches the badge copy`);
-    assert(badge.number === badge.count, `${viewport}: overlap badge shows the count on its own line`);
-    assert(
-      badge.kind === "pros"
-        ? badge.label === (badge.count === "1" ? "shared pro" : "shared pros")
-        : badge.label === (badge.count === "1" ? "shared member" : "shared members"),
-      `${viewport}: overlap badge uses a singular or plural shared label`,
-    );
-    assert(badge.width >= 70 && badge.height >= 70, `${viewport}: overlap badge stays large enough to read`);
-    assert(badge.labelFits && badge.numberFits, `${viewport}: overlap badge text fits inside the white circle (${badge.aria})`);
+    });
+    const clusterBox = cluster.getBoundingClientRect();
+    return { copies, clusterWidth: clusterBox.width, clusterLeft: clusterBox.left, clusterRight: clusterBox.right };
+  });
+  assert(report.copies.length > 0, `${viewport}: circle rings are visible`);
+  const boxes = report.copies.flatMap((copy) => {
+    const items = [];
+    if (copy.nameBox) items.push({ id: copy.id, kind: "name", box: copy.nameBox });
+    if (copy.metaBox && copy.metaBox.bottom - copy.metaBox.top > 1) items.push({ id: copy.id, kind: "meta", box: copy.metaBox });
+    return items;
+  });
+  for (const copy of report.copies) {
+    assert(copy.ring.width >= 96, `${viewport}: circle ring stays large enough to read (${copy.id})`);
+    assert(copy.nameFits && copy.metaFits, `${viewport}: circle ring text fits without overflow (${copy.name})`);
+    const inset = 6;
+    for (const part of [copy.nameBox, copy.metaBox]) {
+      if (!part) continue;
+      assert(part.left >= copy.ring.left + inset, `${viewport}: ${copy.name} text stays inside the ring`);
+      assert(part.right <= copy.ring.right - inset, `${viewport}: ${copy.name} text stays inside the ring`);
+      assert(part.top >= copy.ring.top + inset, `${viewport}: ${copy.name} text stays inside the ring`);
+      assert(part.bottom <= copy.ring.bottom - inset, `${viewport}: ${copy.name} text stays inside the ring`);
+    }
+    assert(copy.ring.left >= report.clusterLeft - 1, `${viewport}: circle ring stays inside the cluster card`);
+    assert(copy.ring.right <= report.clusterRight + 1, `${viewport}: circle ring stays inside the cluster card`);
+  }
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      if (boxes[i].id === boxes[j].id) continue;
+      const a = boxes[i].box;
+      const b = boxes[j].box;
+      const overlap = a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+      assert(!overlap, `${viewport}: circle ring text collides (${boxes[i].id} ${boxes[i].kind} / ${boxes[j].id} ${boxes[j].kind})`);
+    }
   }
 }
 
-export async function assertCircleClusterUi(apiBase: string) {
-  assert(overlapBadgeCopy({ pros: [{ id: "a" }] }).aria === "1 shared pro", "one shared pro uses the singular badge");
-  assert(overlapBadgeCopy({ pros: [{ id: "a" }, { id: "b" }] }).aria === "2 shared pros", "shared pros stay plural");
-  assert(overlapBadgeCopy({ pros: [], members: [{ id: "a" }] }).aria === "1 shared member", "a members-only overlap falls back to one shared member");
-  assert(overlapBadgeCopy({ pros: [], members: [{ id: "a" }, { id: "b" }] }).aria === "2 shared members", "a members-only overlap falls back to shared members");
-  assert(
-    overlapBadgeCopy({ pros: [{ id: "a" }], members: [{ id: "b" }, { id: "c" }] }).aria === "1 shared pro",
-    "shared pros stay on the badge even when members are also shared",
+async function assertSharedProsStrip(page: Page, root: string, viewport: string) {
+  await page.waitForSelector(`${root} [data-testid='shared-pros-strip']`);
+  const strip = await page.$eval(`${root} [data-testid='shared-pros-strip']`, (node) => ({
+    title: node.querySelector("h3")?.textContent || "",
+    count: node.querySelector("[data-testid='shared-pros-count']")?.textContent || "",
+    text: node.textContent || "",
+  }));
+  assert(strip.title === "Shared across your circles", `${viewport}: shared strip uses the dedicated title`);
+  assert(/^\d+ shared pros?$/.test(strip.count), `${viewport}: shared strip shows a count badge (${strip.count})`);
+  const items = await page.$$eval(`${root} [data-testid='shared-pro-item']`, (nodes) =>
+    nodes.map((node) => ({
+      href: node.getAttribute("href") || "",
+      text: node.textContent || "",
+      dots: node.querySelectorAll("[data-testid='shared-pro-dot']").length,
+    })),
   );
+  assert(items.length > 0, `${viewport}: shared strip lists shared pros`);
+  for (const item of items) {
+    assert(item.href.startsWith("/sitters/"), `${viewport}: shared pro opens the pro profile (${item.href})`);
+    assert(/In \d+ of your circles/.test(item.text), `${viewport}: shared pro names how many circles vouch (${item.text})`);
+    assert(item.dots >= 2, `${viewport}: shared pro shows a colored dot for each circle`);
+    assert(item.text.includes("·"), `${viewport}: shared pro shows name and trade`);
+  }
+}
+
+async function assertCirclePreview(page: Page, root: string, circleId: string, viewport: string) {
+  await page.click(`${root} [data-testid='circle-ring'][data-circle='${circleId}']`);
+  await page.waitForSelector(`${root} [data-testid='circle-preview'][data-circle='${circleId}']`);
+  const selected = await page.$(`${root} [data-testid='circle-ring'][data-circle='${circleId}'][aria-expanded='true']`);
+  assert(selected, `${viewport}: tapped circle ring is marked selected`);
+  const preview = await page.$eval(`${root} [data-testid='circle-preview']`, (node) => node.textContent || "");
+  assert(preview.includes("Pros") && preview.includes("Members"), `${viewport}: clicking a circle shows Pros and Members`);
+  const pros = await page.$$(`${root} [data-testid='circle-preview'] [data-testid='preview-pro']`);
+  const members = await page.$$(`${root} [data-testid='circle-preview'] [data-testid='preview-member']`);
+  assert(pros.length > 0, `${viewport}: expanded circle lists pros`);
+  assert(members.length > 0, `${viewport}: expanded circle lists members`);
+}
+
+export async function assertCircleClusterUi(apiBase: string) {
+  const ranked = sharedProsAcrossCircles([
+    { id: "a", name: "East", pros: [{ id: "rita", name: "Rita Delgado", service: "Roofing", vouchCount: 2 }, { id: "solo", name: "Solo Pro", service: "Lawn" }] },
+    { id: "b", name: "Horse", pros: [{ id: "rita", name: "Rita Delgado", service: "Roofing", vouchCount: 2 }, { id: "diego", name: "Diego Ramos", service: "Lawn", vouchCount: 4 }] },
+    { id: "c", name: "Noble", pros: [{ id: "diego", name: "Diego Ramos", service: "Lawn", vouchCount: 4 }, { id: "rita", name: "Rita Delgado", service: "Roofing", vouchCount: 1 }] },
+  ]);
+  assert(ranked.length === 2, "shared pros include only people in two or more circles");
+  assert(ranked[0]?.id === "rita" && ranked[0].circles.length === 3, "shared pros sort by circle count first");
+  assert(ranked[1]?.id === "diego", "a two-circle pro follows a three-circle pro");
+  assert(sharedProsCountLabel(6) === "6 shared pros", "shared strip count uses plural copy");
+  assert(sharedCirclesLabel(3) === "In 3 of your circles", "shared pro label uses plain English");
   const chrome = chromePath();
   assert(chrome, "Chrome is required for the CircleCluster click test");
   const uiPort = 5199;
@@ -191,68 +236,78 @@ export async function assertCircleClusterUi(apiBase: string) {
     if (skip) await skip.click();
     await page.waitForSelector("[data-testid='circle-ring']");
     await page.evaluate("document.fonts.ready");
-    await assertOverlapBadges(page, "[data-testid='circle-cluster']", "desktop home");
+    await assertNoOverlapNodes(page, "[data-testid='circle-cluster']", "desktop home");
+    await assertRingTextClear(page, "[data-testid='circle-cluster']", "desktop home");
+    await assertSharedProsStrip(page, "[data-testid='circle-cluster']", "desktop home");
+    await assertNoHorizontalOverflow(page, "desktop home");
 
     const pills = await page.$$("[data-testid='overlap-pill']");
     assert(pills.length === 0, "member home has no overlap pill buttons under the circles graphic");
     const clusterHtml = await page.$eval("[data-testid='circle-cluster']", (node) => node.innerHTML);
     assert(!clusterHtml.includes("overlap-pill"), "circles graphic markup has no pill buttons underneath");
 
-    await page.click("[data-testid='circle-ring'][data-circle='club_east']");
-    await page.waitForSelector("[data-testid='circle-preview'][data-circle='club_east']");
-    const preview = await page.$eval("[data-testid='circle-preview']", (node) => node.textContent || "");
-    assert(preview.includes("Pros") && preview.includes("Members"), "clicking a circle shows Pros and Members");
-    const pros = await page.$$("[data-testid='circle-preview'] [data-testid='preview-pro']");
-    const members = await page.$$("[data-testid='circle-preview'] [data-testid='preview-member']");
-    assert(pros.length > 0, "expanded circle lists pros");
-    assert(members.length > 0, "expanded circle lists members");
+    await assertCirclePreview(page, "[data-testid='circle-cluster']", "club_east", "desktop home");
     const badges = await page.$$eval("[data-testid='circle-preview'] [data-testid='role-badge']", (nodes) =>
       nodes.map((node) => node.textContent || ""),
     );
     assert(badges.includes("Pro") && badges.includes("Member"), "expanded circle labels Pros and Members");
+    await assertNoHorizontalOverflow(page, "desktop home preview");
 
-    const overlap = await page.$("[data-testid='circle-cluster'] [data-testid='overlap-node']");
-    assert(overlap, "shared overlap badge stays tappable");
-    await overlap!.click();
-    await page.waitForSelector("[data-testid='overlap-panel']");
-    const overlapText = await page.$eval("[data-testid='overlap-panel']", (node) => node.textContent || "");
-    assert(overlapText.includes("Shared pros") && overlapText.includes("Shared members"), "shared overlap badge opens shared pros and members");
+    const firstShared = await page.$("[data-testid='circle-cluster'] [data-testid='shared-pro-item']");
+    assert(firstShared, "desktop home shared pro is tappable");
+    const sharedHref = await firstShared!.evaluate((node) => node.getAttribute("href") || "");
+    await firstShared!.click();
+    await page.waitForFunction(`location.pathname === ${JSON.stringify(sharedHref)}`);
+    assert(page.url().includes("/sitters/"), "tapping a shared pro opens that pro profile");
 
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(uiBase, { waitUntil: "networkidle0" });
-    await page.waitForSelector("[data-testid='circle-cluster'] [data-testid='overlap-node']");
+    await page.waitForSelector("[data-testid='circle-cluster'] [data-testid='circle-ring']");
     await page.evaluate("document.fonts.ready");
-    await assertOverlapBadges(page, "[data-testid='circle-cluster']", "mobile home");
+    await assertNoOverlapNodes(page, "[data-testid='circle-cluster']", "mobile home");
+    await assertRingTextClear(page, "[data-testid='circle-cluster']", "mobile home");
+    await assertSharedProsStrip(page, "[data-testid='circle-cluster']", "mobile home");
+    await assertNoHorizontalOverflow(page, "mobile home");
     const mobilePills = await page.$$("[data-testid='overlap-pill']");
     assert(mobilePills.length === 0, "mobile home has no overlap pill buttons under the circles graphic");
-    await page.click("[data-testid='circle-cluster'] [data-testid='overlap-node']");
-    await page.waitForSelector("[data-testid='overlap-panel']");
-    const mobileOverlap = await page.$eval("[data-testid='overlap-panel']", (node) => node.textContent || "");
-    assert(mobileOverlap.includes("Shared pros") && mobileOverlap.includes("Shared members"), "mobile overlap badge opens shared pros and members");
+    const mobileSharedCount = await page.$$eval("[data-testid='circle-cluster'] [data-testid='shared-pro-item']", (nodes) => nodes.length);
+    const sharedMore = await page.$("[data-testid='circle-cluster'] [data-testid='shared-pros-more']");
+    if (sharedMore) {
+      assert(mobileSharedCount === 5, `mobile shared strip folds after 5, saw ${mobileSharedCount}`);
+      const moreLabel = await sharedMore.evaluate((node) => node.textContent || "");
+      assert(/^Show all \(\d+\)$/.test(moreLabel), `mobile shared strip uses Show all (N), saw ${moreLabel}`);
+      await sharedMore.click();
+      const expandedShared = await page.$$eval("[data-testid='circle-cluster'] [data-testid='shared-pro-item']", (nodes) => nodes.length);
+      assert(expandedShared > 5, "Show all reveals the rest of the shared pros");
+    }
+    await assertCirclePreview(page, "[data-testid='circle-cluster']", "club_east", "mobile home");
+    await assertNoHorizontalOverflow(page, "mobile home preview");
 
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-cluster']");
     await page.evaluate("document.fonts.ready");
-    await assertOverlapBadges(page, "[data-testid='profile-circles']", "desktop profile");
+    await assertNoOverlapNodes(page, "[data-testid='profile-circles']", "desktop profile");
+    await assertRingTextClear(page, "[data-testid='profile-circles']", "desktop profile");
+    await assertSharedProsStrip(page, "[data-testid='profile-circles']", "desktop profile");
     const profilePills = await page.$$("[data-testid='profile-circles'] [data-testid='overlap-pill']");
     assert(profilePills.length === 0, "profile circles graphic has no pill buttons underneath");
-    await page.click("[data-testid='profile-circles'] [data-testid='circle-ring'][data-circle='club_east']");
-    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-preview']");
-    const profilePros = await page.$$("[data-testid='profile-circles'] [data-testid='preview-pro']");
-    const profileMembers = await page.$$("[data-testid='profile-circles'] [data-testid='preview-member']");
-    assert(profilePros.length > 0 && profileMembers.length > 0, "profile circle click shows pros and members");
+    await assertCirclePreview(page, "[data-testid='profile-circles']", "club_east", "desktop profile");
+    await assertNoHorizontalOverflow(page, "desktop profile circles");
 
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
-    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='overlap-node']");
+    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-ring']");
     await page.evaluate("document.fonts.ready");
-    await assertOverlapBadges(page, "[data-testid='profile-circles']", "mobile profile");
+    await assertNoOverlapNodes(page, "[data-testid='profile-circles']", "mobile profile");
+    await assertRingTextClear(page, "[data-testid='profile-circles']", "mobile profile");
+    await assertSharedProsStrip(page, "[data-testid='profile-circles']", "mobile profile");
+    await assertNoHorizontalOverflow(page, "mobile profile circles");
     await assertPermitLookupUi(page, uiBase);
 
     await page.setViewport({ width: 390, height: 844 });
     await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
-    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='overlap-node']");
+    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-ring']");
     await page.click("[data-testid='profile-circles'] [data-testid='circle-ring'][data-circle='club_east']");
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-preview']");
     const mobileMemberCount = await page.$$eval("[data-testid='profile-circles'] [data-testid='preview-member']", (nodes) => nodes.length);
