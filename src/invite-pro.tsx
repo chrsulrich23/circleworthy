@@ -39,19 +39,25 @@ export function InvitePro({
   importable,
   onClose,
   onAdded,
+  initialName = "",
+  initialService = "",
+  initialNote = "",
 }: {
   clubId: string;
   clubName: string;
   importable: Importable[];
   onClose: () => void;
   onAdded: () => void;
+  initialName?: string;
+  initialService?: string;
+  initialNote?: string;
 }) {
-  const [mode, setMode] = useState<"new" | "existing">(importable.length ? "existing" : "new");
-  const [name, setName] = useState("");
+  const [mode, setMode] = useState<"new" | "existing">(initialName || !importable.length ? "new" : "existing");
+  const [name, setName] = useState(initialName);
   const [phone, setPhone] = useState("");
-  const [service, setService] = useState("babysitting");
+  const [service, setService] = useState(initialService || "babysitting");
   const [services, setServices] = useState<{ slug: string; name: string }[]>([]);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(initialNote);
   const [picked, setPicked] = useState(importable[0] ? `${importable[0].id}|${importable[0].sourceId}` : "");
   const [query, setQuery] = useState("");
   const [link, setLink] = useState<string | null>(null);

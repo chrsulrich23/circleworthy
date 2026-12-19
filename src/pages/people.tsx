@@ -27,6 +27,7 @@ import { RoleBadge } from "../role-badge";
 import { VouchForm } from "../vouch-form";
 import { priceSentimentLabel } from "../../shared/vouch";
 import { CircleCluster, type ClusterOverlap } from "../cluster";
+import { PermitLookup } from "../permit-lookup";
 
 type SitterCard = User & {
   inMyClubs: boolean;
@@ -855,6 +856,7 @@ export function ProfilePage() {
           <CircleCluster circles={circles.clubs} overlaps={circles.overlaps ?? []} canCreate />
         </section>
       )}
+      {user.role === "parent" && <PermitLookup compact />}
       {user.role === "sitter" && (user.minorPro || user.accountStatus === "pending_parent_consent" ? (
         <p className="muted" data-testid="circles-only-note">Teen pro profiles are always <strong>My circles only</strong>.</p>
       ) : (

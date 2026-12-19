@@ -622,6 +622,8 @@ export function migrate() {
       kind TEXT NOT NULL DEFAULT 'note',
       permit_number TEXT,
       permit_type TEXT,
+      contractor_name TEXT,
+      permit_status TEXT,
       happened_on TEXT,
       created_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id)
@@ -638,6 +640,8 @@ export function migrate() {
     CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments(post_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_home_history_user ON home_history(user_id, created_at);
   `);
+  ensureColumn("home_history", "contractor_name", "TEXT");
+  ensureColumn("home_history", "permit_status", "TEXT");
   ensureColumn("vouches", "verified_at", "TEXT");
   ensureColumn("vouches", "price_sentiment", "TEXT");
   ensureColumn("activity", "read_at", "TEXT");

@@ -243,11 +243,14 @@ export function ensureScale() {
 
   if (!get("SELECT 1 AS ok FROM home_history WHERE id = 'hist_chris_permit'")) {
     run(
-      `INSERT INTO home_history (id, user_id, title, body, kind, permit_number, permit_type, happened_on, created_at)
-       VALUES ('hist_chris_permit', 'usr_chris', 'Roof permit', 'Kept with the house records after the last inspection.', 'permit', 'OC-2024-1182', 'Roof', '2024-06-12', ?)`,
+      `INSERT INTO home_history (id, user_id, title, body, kind, permit_number, permit_type, contractor_name, permit_status, happened_on, created_at)
+       VALUES ('hist_chris_permit', 'usr_chris', 'Roof permit', 'Kept with the house records after the last inspection.', 'permit', 'OC-2024-1182', 'Roof', 'Navarro Roofing', 'Finaled', '2024-06-12', ?)`,
       [ago(40)],
     );
   }
+  run(
+    "UPDATE home_history SET contractor_name = COALESCE(contractor_name, 'Navarro Roofing'), permit_status = COALESCE(permit_status, 'Finaled') WHERE id = 'hist_chris_permit'",
+  );
   if (!get("SELECT 1 AS ok FROM post_comments WHERE id = 'cmt_bob_painter'")) {
     run(
       `INSERT INTO post_comments (id, post_id, author_id, body, created_at)
