@@ -186,13 +186,17 @@ platform.post("/auth/apple/callback", h(async (req, res) => {
   let user = userByEmail(email);
   if (!user) {
     const appleUser = body.user ? (JSON.parse(String(body.user)) as { name?: { firstName?: string; lastName?: string } }) : null;
-    const name = [appleUser?.name?.firstName, appleUser?.name?.lastName].filter(Boolean).join(" ") || email.split("@")[0];
+    const firstName = String(appleUser?.name?.firstName ?? "").trim();
+    const lastName = String(appleUser?.name?.lastName ?? "").trim();
+    const name = [firstName, lastName].filter(Boolean).join(" ") || email.split("@")[0];
     const id = uid("usr");
-    run("INSERT INTO users (id, email, role, name, auth_provider, created_at) VALUES (?, ?, ?, ?, 'apple', ?)", [
+    run("INSERT INTO users (id, email, role, name, first_name, last_name, auth_provider, created_at) VALUES (?, ?, ?, ?, ?, ?, 'apple', ?)", [
       id,
       email,
       saved.role === "sitter" ? "sitter" : "parent",
       name,
+      firstName || null,
+      lastName || null,
       now(),
     ]);
     user = userById(id)!;
@@ -229,7 +233,7 @@ platform.post("/account/delete", h((req, res) => {
   }
   const retired = `deleted+${user.id}@invalid`;
   run(
-    `UPDATE users SET deleted_at = ?, email = ?, name = 'Deleted member', phone = NULL, photo_url = NULL,
+    `UPDATE users SET deleted_at = ?, email = ?, name = 'Deleted member', first_name = 'Deleted', last_name = 'member', phone = NULL, photo_url = NULL,
       address = NULL, bio = NULL, password_hash = NULL WHERE id = ?`,
     [now(), retired, user.id],
   );
