@@ -8,7 +8,9 @@ import {
   optedInTradePros,
   privateDocFor,
   repairQuoteByToken,
+  pendingCoiReviews,
   repairQuotesFor,
+  reviewCoi,
   runCoiReminders,
   saveCoi,
   saveLicenseDocument,
@@ -124,6 +126,17 @@ export function mountCredentialRoutes(app: Express, requireAuth: (req: Request, 
   app.post("/api/admin/coi-reminders", requireAuth, h((req, res) => {
     if (me(req).role !== "admin") throw new HttpError(403, "Admins only.");
     res.json(runCoiReminders());
+  }));
+
+  app.get("/api/admin/cois/pending", requireAuth, h((req, res) => {
+    if (me(req).role !== "admin") throw new HttpError(403, "Admins only.");
+    res.json({ items: pendingCoiReviews() });
+  }));
+
+  app.post("/api/admin/pros/:id/coi-review", requireAuth, h((req, res) => {
+    if (me(req).role !== "admin") throw new HttpError(403, "Admins only.");
+    const user = reviewCoi(req.params.id, bodyOf(req).decision);
+    res.json({ user: userDto(user, "self") });
   }));
 
   app.patch("/api/me/inspectbid", requireAuth, h((req, res) => {

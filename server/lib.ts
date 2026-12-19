@@ -95,6 +95,7 @@ export type UserRow = {
   coi_doc_mime: string | null;
   coi_reminder_sent_at: string | null;
   inspectbid_opt_in: number;
+  coi_status: string | null;
   deleted_at: string | null;
   created_at: string;
 };
@@ -471,10 +472,7 @@ export function userDto(user: UserRow, level: "card" | "self" | "contact") {
     authProvider: user.auth_provider,
     ageConfirmed: user.age_confirmed === 1,
     accountStatus: user.account_status || "active",
-    consentUrl:
-      user.account_status === "pending_parent_consent" && user.consent_token
-        ? `${publicOrigin()}/consent/${user.consent_token}`
-        : null,
+    dateOfBirth: user.date_of_birth,
     onboardingSeen: user.onboarding_seen === 1,
     shortNameOnly: user.role === "parent" && user.short_name_only === 1,
     topProEligible: badge.topProEligible,
@@ -597,13 +595,14 @@ export function normalizeSocialUrl(kind: "facebook" | "instagram", value: unknow
   return `https://${canonical}${path}`;
 }
 
-function insuranceCurrent(user: Pick<UserRow, "insured" | "coi_expires_on">) {
+function insuranceCurrent(user: Pick<UserRow, "insured" | "coi_expires_on" | "coi_status">) {
   if (user.insured !== 1) return false;
+  if (user.coi_status && user.coi_status !== "approved") return false;
   if (!user.coi_expires_on) return true;
   return coiIsCurrent(user.coi_expires_on);
 }
 
-export function publicTrust(user: Pick<UserRow, "id" | "role" | "date_of_birth" | "guardian_consent_status" | "facebook_url" | "instagram_url" | "license_number" | "insured" | "price_range_label" | "free_estimates" | "typical_reply_label" | "license_verified" | "license_type" | "coi_expires_on">) {
+export function publicTrust(user: Pick<UserRow, "id" | "role" | "date_of_birth" | "guardian_consent_status" | "facebook_url" | "instagram_url" | "license_number" | "insured" | "price_range_label" | "free_estimates" | "typical_reply_label" | "license_verified" | "license_type" | "coi_expires_on" | "coi_status">) {
   const minor = proIsMinor(user);
   const careOnly = user.role === "sitter" ? providerIsCareOnly(user.id) : false;
   const insured = !minor && !careOnly && insuranceCurrent(user);
@@ -622,7 +621,7 @@ export function publicTrust(user: Pick<UserRow, "id" | "role" | "date_of_birth" 
   };
 }
 
-export function licenseDetails(user: Pick<UserRow, "id" | "role" | "date_of_birth" | "guardian_consent_status" | "license_number" | "license_state" | "insurance_carrier" | "license_type" | "license_verified" | "coi_expires_on" | "coi_coverage_type" | "license_doc_name" | "coi_doc_name" | "inspectbid_opt_in" | "insured">) {
+export function licenseDetails(user: Pick<UserRow, "id" | "role" | "date_of_birth" | "guardian_consent_status" | "license_number" | "license_state" | "insurance_carrier" | "license_type" | "license_verified" | "coi_expires_on" | "coi_coverage_type" | "license_doc_name" | "coi_doc_name" | "inspectbid_opt_in" | "insured" | "coi_status">) {
   if (proIsMinor(user) || (user.role === "sitter" && providerIsCareOnly(user.id))) {
     return {
       licenseNumber: null,
@@ -632,6 +631,7 @@ export function licenseDetails(user: Pick<UserRow, "id" | "role" | "date_of_birt
       licenseVerified: false,
       coiExpiresOn: null,
       coiCoverageType: null,
+      coiStatus: null as string | null,
       insuredThrough: null,
       hasLicenseDocument: false,
       hasCoiDocument: false,
@@ -647,11 +647,12 @@ export function licenseDetails(user: Pick<UserRow, "id" | "role" | "date_of_birt
     licenseVerified: user.license_verified === 1,
     coiExpiresOn: user.coi_expires_on,
     coiCoverageType: user.coi_coverage_type,
+    coiStatus: user.coi_status,
     insuredThrough: insured && user.coi_expires_on ? insuredThroughLabel(user.coi_expires_on) : null,
-      hasLicenseDocument: false,
-      hasCoiDocument: false,
-      inspectbidOptIn: false,
-    };
+    hasLicenseDocument: false,
+    hasCoiDocument: false,
+    inspectbidOptIn: false,
+  };
 }
 
 export function selfCredentialDetails(user: UserRow) {
@@ -817,19 +818,14 @@ export function proIsMinor(user: Pick<UserRow, "role" | "date_of_birth" | "guard
   return user.guardian_consent_status === "pending" || user.guardian_consent_status === "approved";
 }
 
-export function applySignupAge(userId: string, role: "parent" | "sitter", body: Record<string, unknown>, categories: string[]) {
+export function validateSignupAge(role: "parent" | "sitter", email: string, body: Record<string, unknown>, categories: string[]) {
   const dob = String(body.dateOfBirth ?? "").trim();
   const age = ageInYears(dob);
   if (age === null) throw new HttpError(400, "Enter a real date of birth.");
   if (age < 14 || (role === "parent" && age < 18)) throw new HttpError(400, AGE_RULE);
-  const ts = now();
   if (age >= 18) {
     if (body.ageConfirmed !== true) throw new HttpError(400, "Confirm you are at least 18 years old.");
-    run(
-      `UPDATE users SET date_of_birth = ?, age = ?, age_verified_at = ?, age_confirmed = 1, account_status = 'active' WHERE id = ?`,
-      [dob, age, ts, userId],
-    );
-    return { pending: false, consentUrl: null as string | null, age, guardianEmail: null as string | null };
+    return { pending: false as const, dob, age, guardianName: null as string | null, guardianEmail: null as string | null };
   }
   if (categories.some((slug) => categoryBySlug(slug)?.ageGate)) {
     throw new HttpError(400, "Babysitting is only offered by pros who are 18 or older.");
@@ -838,16 +834,33 @@ export function applySignupAge(userId: string, role: "parent" | "sitter", body: 
   if (guardianName.length < 2) throw new HttpError(400, "Enter a parent or guardian's full name.");
   const guardianEmail = normalizeEmail(body.guardianEmail);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guardianEmail)) throw new HttpError(400, "Enter a parent or guardian's email.");
+  if (guardianEmail === normalizeEmail(email)) {
+    throw new HttpError(400, "Use a parent or guardian email that isn't your own.");
+  }
   if (body.guardianConsent !== true) throw new HttpError(400, "A parent or guardian has to know you are signing up.");
+  return { pending: true as const, dob, age, guardianName, guardianEmail };
+}
+
+export function applySignupAge(userId: string, role: "parent" | "sitter", body: Record<string, unknown>, categories: string[]) {
+  const user = userById(userId);
+  const checked = validateSignupAge(role, user?.email ?? "", body, categories);
+  const ts = now();
+  if (!checked.pending) {
+    run(
+      `UPDATE users SET date_of_birth = ?, age = ?, age_verified_at = ?, age_confirmed = 1, account_status = 'active' WHERE id = ?`,
+      [checked.dob, checked.age, ts, userId],
+    );
+    return { pending: false, consentUrl: null as string | null, age: checked.age, guardianEmail: null as string | null };
+  }
   const token = randomBytes(24).toString("hex");
   run(
     `UPDATE users SET date_of_birth = ?, age = ?, account_status = 'pending_parent_consent',
       guardian_name = ?, guardian_email = ?, guardian_consent_status = 'pending', consent_token = ?, age_confirmed = 0,
       discoverable_outside_circles = 0
      WHERE id = ?`,
-    [dob, age, guardianName, guardianEmail, token, userId],
+    [checked.dob, checked.age, checked.guardianName, checked.guardianEmail, token, userId],
   );
-  return { pending: true, consentUrl: `${publicOrigin()}/consent/${token}`, age, guardianEmail };
+  return { pending: true, consentUrl: `${publicOrigin()}/consent/${token}`, age: checked.age, guardianEmail: checked.guardianEmail };
 }
 
 export function notifyGuardian(provider: UserRow, message: string, href: string) {
@@ -863,9 +876,19 @@ export function assertCanProvide(user: UserRow, category: string) {
   if (!accountIsActive(user)) {
     throw new HttpError(403, "A parent or guardian still needs to approve this account.");
   }
+  const oauthWithoutDob =
+    (user.auth_provider === "google" || user.auth_provider === "apple") && !user.date_of_birth;
+  if (oauthWithoutDob) {
+    throw new HttpError(403, "Confirm your date of birth before taking a job.");
+  }
   const def = categoryBySlug(category);
   if (!def?.ageGate) return;
-  if (user.age != null && user.age < 18) {
+  if (user.date_of_birth) {
+    const age = ageInYears(user.date_of_birth);
+    if (age === null || age < 18) {
+      throw new HttpError(403, "Babysitting providers need to be 18 or older.");
+    }
+  } else if (user.age != null && user.age < 18) {
     throw new HttpError(403, "Babysitting providers need to be 18 or older.");
   }
   if (user.age_confirmed !== 1) {

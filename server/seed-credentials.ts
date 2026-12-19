@@ -84,7 +84,7 @@ export function ensureCredentials() {
     run(
       `UPDATE users SET license_number = ?, license_state = 'FL', license_type = ?, license_verified = ?,
         license_status = ?, license_verified_at = ?, insured = ?, insurance_carrier = ?,
-        coi_coverage_type = ?, coi_expires_on = ?, inspectbid_opt_in = ?
+        coi_coverage_type = ?, coi_expires_on = ?, inspectbid_opt_in = ?, coi_status = 'approved'
        WHERE id = ?`,
       [
         row.license,
@@ -150,7 +150,7 @@ export function ensureCredentials() {
       `UPDATE users SET license_number = COALESCE(license_number, ?), license_state = 'FL', license_type = ?,
         license_verified = ?, license_status = ?, insured = 1, insurance_carrier = COALESCE(insurance_carrier, 'Next Insurance'),
         coi_coverage_type = COALESCE(coi_coverage_type, 'General Liability'), coi_expires_on = COALESCE(coi_expires_on, ?),
-        inspectbid_opt_in = ?
+        inspectbid_opt_in = ?, coi_status = 'approved'
        WHERE id = ?`,
       [license.number, license.type, verified, verified ? "active" : null, expires, optIn, pro.id],
     );
@@ -161,7 +161,7 @@ export function ensureCredentials() {
   run(
     `UPDATE users SET license_number = NULL, license_state = NULL, license_type = NULL, license_verified = 0,
       license_status = NULL, license_doc_name = NULL, insured = 0, insurance_carrier = NULL,
-      coi_coverage_type = NULL, coi_expires_on = NULL, coi_doc_name = NULL, inspectbid_opt_in = 0
+      coi_coverage_type = NULL, coi_expires_on = NULL, coi_doc_name = NULL, inspectbid_opt_in = 0, coi_status = NULL
      WHERE id IN (
        SELECT u.id FROM users u
        WHERE u.role = 'sitter'

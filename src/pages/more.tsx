@@ -376,7 +376,9 @@ export function EarningsPage() {
 }
 
 export function ProviderDesk() {
+  const { user, refresh } = useAuth();
   const categories = useCategories();
+  const [dob, setDob] = useState("");
   const [services, setServices] = useState<{ category: string; rateCents: number | null; profile: Record<string, string | number | boolean>; subServices?: string[] }[]>([]);
   const [category, setCategory] = useState("babysitting");
   const [rate, setRate] = useState("");
@@ -401,10 +403,15 @@ export function ProviderDesk() {
   }, []);
   const def = categories.find((item) => item.slug === category);
   const profileFields = (def?.fields ?? []).filter((field) => field.profile && (field.key !== "licenseNumber" || category === "real-estate-agent"));
+  const needsDob = Boolean(user && (user.authProvider === "google" || user.authProvider === "apple") && !user.dateOfBirth);
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
+      if (needsDob) {
+        await api("/api/me/age", { body: { confirmed: true, dateOfBirth: dob } });
+        await refresh();
+      }
       const data = await api<{ services: typeof services }>("/api/me/services", {
         method: "PUT",
         body: {
@@ -481,6 +488,12 @@ export function ProviderDesk() {
         <p className="small muted">Customers see the price on your profile: by the hour, by the job, or estimate needed.</p>
         <FieldInputs fields={profileFields} values={values} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
         <SpecialtyPicker presets={def?.subServices ?? []} selected={specialties} onChange={setSpecialties} />
+        {needsDob && (
+          <label className="field">
+            <span>Date of birth</span>
+            <input type="date" value={dob} onChange={(event) => setDob(event.target.value)} required />
+          </label>
+        )}
         {def?.ageGate && (
           <label className="check">
             <input type="checkbox" checked={age} onChange={(event) => setAge(event.target.checked)} />
