@@ -95,7 +95,7 @@ export function Welcome() {
         <div className="stack">
           <Link className="btn btn-primary btn-block" to="/signup?intent=client">Start or join a circle</Link>
           <Link className="btn btn-ghost btn-block" to="/signup?intent=pro">I'm a service pro</Link>
-          <button className="btn btn-ghost btn-block" type="button" data-testid="open-signin" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already a member? Sign in</button>
+          <button className="btn btn-ghost btn-block" type="button" data-testid="open-signin" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already have an account? Sign in</button>
           <button className="btn-text" type="button" onClick={() => setPanel(panel === "code" ? "none" : "code")}>Have an invite code?</button>
         </div>
         <PrivacyPromise variant="compact" />

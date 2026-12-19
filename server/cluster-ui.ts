@@ -317,6 +317,8 @@ export async function assertCircleClusterUi(apiBase: string) {
     await assertHeroCopy(page, "[data-testid='welcome']", "welcome");
     await assertPrivacyPromiseCopy(page, "welcome");
     await assertNoHorizontalOverflow(page, "desktop welcome privacy note");
+    const welcomeSignIn = await page.$eval("[data-testid='open-signin']", (node) => (node.textContent || "").trim());
+    assert(welcomeSignIn === "Already have an account? Sign in", `welcome sign-in button uses the account label, saw ${welcomeSignIn}`);
     await page.click("[data-testid='open-signin']");
     await page.waitForSelector("input[type='email']");
     await page.type("input[type='email']", "chris@ocala.example");
@@ -464,6 +466,8 @@ export async function assertCircleClusterUi(apiBase: string) {
     await page.waitForSelector("[data-testid='welcome']");
     await assertHeroCopy(page, "[data-testid='welcome']", "signed-out welcome");
     await assertPrivacyPromiseCopy(page, "signed-out welcome");
+    const signedOutSignIn = await page.$eval("[data-testid='open-signin']", (node) => (node.textContent || "").trim());
+    assert(signedOutSignIn === "Already have an account? Sign in", `signed-out welcome sign-in button uses the account label, saw ${signedOutSignIn}`);
     await page.click("[data-testid='open-signin']");
     await page.waitForSelector("input[type='email']");
     await page.type("input[type='email']", "sarah@sitters.example");
