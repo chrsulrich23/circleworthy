@@ -394,20 +394,21 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
 .overlap-node {
   position: absolute;
   z-index: 6;
-  width: 44px;
-  height: 44px;
+  width: 80px;
+  height: 80px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   border: 2px solid #15343D;
   background: #FFFFFF;
+  color: #15343D;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
+  padding: 7px 6px;
   overflow: hidden;
   box-shadow: 0 4px 12px rgba(21, 52, 61, 0.18);
 }
-.overlap-node.on { background: #15343D; }
+.overlap-node.on { background: #15343D; color: #FFFFFF; }
 .overlap-node.on .overlap-face { background: #EAF1F3; color: #15343D; }
 .overlap-node .overlap-face { width: 22px; height: 22px; font-size: 0.62rem; }
 .overlap-node .overlap-face + .overlap-face { margin-left: -8px; }
@@ -2119,8 +2120,32 @@ button.morning-stat { cursor: pointer; }
 }
 .coming-up h2, .coming-up .muted, .coming-up a { color: #fff; }
 .coming-up-card { background: rgba(255,255,255,0.1); border-color: transparent; }
-.overlap-count { font-size: 0.68rem; font-weight: 800; text-align: center; line-height: 1.1; }
-.overlap-node { width: 58px; height: 58px; }
+.overlap-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 100%;
+  max-width: 100%;
+  text-align: center;
+  line-height: 1;
+}
+.overlap-count-num {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.overlap-count-label {
+  display: block;
+  max-width: 100%;
+  font-size: 0.56rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
 .preview-label {
   display: inline-flex;
   margin-left: 6px;

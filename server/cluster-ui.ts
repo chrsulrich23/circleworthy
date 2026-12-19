@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import puppeteer, { type Browser } from "puppeteer-core";
+import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { overlapBadgeCopy } from "../shared/overlap-badge.ts";
 
 function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message);
@@ -32,7 +33,69 @@ async function waitFor(url: string) {
   throw new Error(`UI did not start at ${url}`);
 }
 
+async function assertOverlapBadges(page: Page, root: string, viewport: string) {
+  const badges = await page.$$eval(`${root} [data-testid='overlap-node']`, (nodes) =>
+    nodes.map((node) => {
+      const label = node.querySelector(".overlap-count-label");
+      const num = node.querySelector(".overlap-count-num");
+      const box = node.getBoundingClientRect();
+      const labelBox = label?.getBoundingClientRect();
+      const numBox = num?.getBoundingClientRect();
+      const inset = 3;
+      return {
+        aria: node.getAttribute("aria-label") || "",
+        kind: node.getAttribute("data-kind") || "",
+        count: node.getAttribute("data-count") || "",
+        label: label?.textContent || "",
+        number: num?.textContent || "",
+        width: box.width,
+        height: box.height,
+        labelFits: Boolean(
+          label &&
+            labelBox &&
+            label.scrollWidth <= label.clientWidth + 1 &&
+            labelBox.left >= box.left + inset &&
+            labelBox.right <= box.right - inset &&
+            labelBox.top >= box.top + inset &&
+            labelBox.bottom <= box.bottom - inset,
+        ),
+        numberFits: Boolean(
+          num &&
+            numBox &&
+            num.scrollWidth <= num.clientWidth + 1 &&
+            numBox.left >= box.left + inset &&
+            numBox.right <= box.right - inset &&
+            numBox.top >= box.top + inset &&
+            numBox.bottom <= box.bottom - inset,
+        ),
+      };
+    }),
+  );
+  assert(badges.length > 0, `${viewport}: overlap badges are visible`);
+  for (const badge of badges) {
+    assert(/^\d+ shared (pro|pros|member|members)$/.test(badge.aria), `${viewport}: overlap aria-label names what is shared (${badge.aria})`);
+    assert(badge.aria === `${badge.count} ${badge.label}`, `${viewport}: overlap aria-label matches the badge copy`);
+    assert(badge.number === badge.count, `${viewport}: overlap badge shows the count on its own line`);
+    assert(
+      badge.kind === "pros"
+        ? badge.label === (badge.count === "1" ? "shared pro" : "shared pros")
+        : badge.label === (badge.count === "1" ? "shared member" : "shared members"),
+      `${viewport}: overlap badge uses a singular or plural shared label`,
+    );
+    assert(badge.width >= 72 && badge.height >= 72, `${viewport}: overlap badge stays large enough to read`);
+    assert(badge.labelFits && badge.numberFits, `${viewport}: overlap badge text fits inside the white circle (${badge.aria})`);
+  }
+}
+
 export async function assertCircleClusterUi(apiBase: string) {
+  assert(overlapBadgeCopy({ pros: [{ id: "a" }] }).aria === "1 shared pro", "one shared pro uses the singular badge");
+  assert(overlapBadgeCopy({ pros: [{ id: "a" }, { id: "b" }] }).aria === "2 shared pros", "shared pros stay plural");
+  assert(overlapBadgeCopy({ pros: [], members: [{ id: "a" }] }).aria === "1 shared member", "a members-only overlap falls back to one shared member");
+  assert(overlapBadgeCopy({ pros: [], members: [{ id: "a" }, { id: "b" }] }).aria === "2 shared members", "a members-only overlap falls back to shared members");
+  assert(
+    overlapBadgeCopy({ pros: [{ id: "a" }], members: [{ id: "b" }, { id: "c" }] }).aria === "1 shared pro",
+    "shared pros stay on the badge even when members are also shared",
+  );
   const chrome = chromePath();
   assert(chrome, "Chrome is required for the CircleCluster click test");
   const uiPort = 5199;
@@ -63,6 +126,8 @@ export async function assertCircleClusterUi(apiBase: string) {
     const skip = await page.$("[data-testid='walkthrough'] button");
     if (skip) await skip.click();
     await page.waitForSelector("[data-testid='circle-ring']");
+    await page.evaluate("document.fonts.ready");
+    await assertOverlapBadges(page, "[data-testid='circle-cluster']", "desktop home");
 
     const pills = await page.$$("[data-testid='overlap-pill']");
     assert(pills.length === 0, "member home has no overlap pill buttons under the circles graphic");
@@ -82,15 +147,30 @@ export async function assertCircleClusterUi(apiBase: string) {
     );
     assert(badges.includes("Pro") && badges.includes("Member"), "expanded circle labels Pros and Members");
 
-    const overlap = await page.$("[data-testid='circle-cluster'] .overlap-node");
-    assert(overlap, "numeric shared overlap count stays tappable");
+    const overlap = await page.$("[data-testid='circle-cluster'] [data-testid='overlap-node']");
+    assert(overlap, "shared overlap badge stays tappable");
     await overlap!.click();
     await page.waitForSelector("[data-testid='overlap-panel']");
     const overlapText = await page.$eval("[data-testid='overlap-panel']", (node) => node.textContent || "");
-    assert(overlapText.includes("Pros") && overlapText.includes("Members"), "shared overlap count opens pros and members");
+    assert(overlapText.includes("Shared pros") && overlapText.includes("Shared members"), "shared overlap badge opens shared pros and members");
 
+    await page.setViewport({ width: 390, height: 844 });
+    await page.goto(uiBase, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='circle-cluster'] [data-testid='overlap-node']");
+    await page.evaluate("document.fonts.ready");
+    await assertOverlapBadges(page, "[data-testid='circle-cluster']", "mobile home");
+    const mobilePills = await page.$$("[data-testid='overlap-pill']");
+    assert(mobilePills.length === 0, "mobile home has no overlap pill buttons under the circles graphic");
+    await page.click("[data-testid='circle-cluster'] [data-testid='overlap-node']");
+    await page.waitForSelector("[data-testid='overlap-panel']");
+    const mobileOverlap = await page.$eval("[data-testid='overlap-panel']", (node) => node.textContent || "");
+    assert(mobileOverlap.includes("Shared pros") && mobileOverlap.includes("Shared members"), "mobile overlap badge opens shared pros and members");
+
+    await page.setViewport({ width: 1280, height: 900 });
     await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
     await page.waitForSelector("[data-testid='profile-circles'] [data-testid='circle-cluster']");
+    await page.evaluate("document.fonts.ready");
+    await assertOverlapBadges(page, "[data-testid='profile-circles']", "desktop profile");
     const profilePills = await page.$$("[data-testid='profile-circles'] [data-testid='overlap-pill']");
     assert(profilePills.length === 0, "profile circles graphic has no pill buttons underneath");
     await page.click("[data-testid='profile-circles'] [data-testid='circle-ring'][data-circle='club_east']");
@@ -98,6 +178,12 @@ export async function assertCircleClusterUi(apiBase: string) {
     const profilePros = await page.$$("[data-testid='profile-circles'] [data-testid='preview-pro']");
     const profileMembers = await page.$$("[data-testid='profile-circles'] [data-testid='preview-member']");
     assert(profilePros.length > 0 && profileMembers.length > 0, "profile circle click shows pros and members");
+
+    await page.setViewport({ width: 390, height: 844 });
+    await page.goto(`${uiBase}/profile`, { waitUntil: "networkidle0" });
+    await page.waitForSelector("[data-testid='profile-circles'] [data-testid='overlap-node']");
+    await page.evaluate("document.fonts.ready");
+    await assertOverlapBadges(page, "[data-testid='profile-circles']", "mobile profile");
   } catch (error) {
     if (browser) {
       const pages = await browser.pages();
