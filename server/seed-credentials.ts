@@ -102,6 +102,21 @@ export function ensureCredentials() {
     );
     if (row.verified) ensureDoc(row.id, "license");
     ensureDoc(row.id, "coi");
+    const services = all<{ category: string; profile_json: string }>(
+      "SELECT category, profile_json FROM provider_services WHERE user_id = ? AND active = 1",
+      [row.id],
+    );
+    for (const service of services) {
+      const profile = JSON.parse(service.profile_json || "{}") as Record<string, unknown>;
+      if ("licenseNumber" in profile) {
+        profile.licenseNumber = row.license;
+        run("UPDATE provider_services SET profile_json = ? WHERE user_id = ? AND category = ?", [
+          JSON.stringify(profile),
+          row.id,
+          service.category,
+        ]);
+      }
+    }
   }
 
   registerDemoLicense({ licenseNumber: "QB51221", licenseType: "QB", holderName: "Marcus Webb", status: "active" });

@@ -33,6 +33,7 @@ export function InspectBidRespondPage() {
         setQuote(data.quote);
         if (data.quote.amountCents) setAmount(String(data.quote.amountCents / 100));
         if (data.quote.message) setMessage(data.quote.message);
+        if (data.quote.status === "quoted") setSaved(true);
       })
       .catch((err) => setError(messageOf(err)));
   }, [token]);
@@ -67,12 +68,17 @@ export function InspectBidRespondPage() {
               {quote.licensedAndInsured && <span className="pill pill-trust">Licensed & Insured</span>}
               {quote.licenseVerified && !quote.licensedAndInsured && <span className="pill pill-trust">License Verified</span>}
             </span>
-            {quote.status === "quoted" && saved && <p className="success">Quote sent.</p>}
-            <form className="stack" onSubmit={submit}>
-              <label className="field"><span>Quote amount</span><input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
-              <label className="field"><span>Note</span><textarea value={message} onChange={(event) => setMessage(event.target.value)} /></label>
-              <button className="btn btn-primary btn-block">Send quote</button>
-            </form>
+            {quote.status === "quoted" || saved ? (
+              <p className="success" data-testid="quote-sent">
+                Quote sent{quote.amountCents ? ` · $${(quote.amountCents / 100).toFixed(0)}` : ""}.
+              </p>
+            ) : (
+              <form className="stack" onSubmit={submit}>
+                <label className="field"><span>Quote amount</span><input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
+                <label className="field"><span>Note</span><textarea value={message} onChange={(event) => setMessage(event.target.value)} /></label>
+                <button className="btn btn-primary btn-block">Send quote</button>
+              </form>
+            )}
           </>
         )}
         <ErrorNote error={error} />

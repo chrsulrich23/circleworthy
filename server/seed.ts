@@ -868,7 +868,7 @@ export function seed() {
         description: "Neighbors around Silver Springs. The group chat for a leak, a lawn, or anyone we'd call again.",
         provider: "usr_helen",
         rate: 9500,
-        profile: { licensed: true, licenseNumber: "CFC1429381", emergency: true },
+        profile: { licensed: true, licenseNumber: "CFC1429384", emergency: true },
         note: "Helen fixed Maya's kitchen leak last spring.",
       },
       {

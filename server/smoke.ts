@@ -273,6 +273,8 @@ async function assertCredentials(tokens: { chris: string; admin: string; helenLo
 
   const helen = await call("/api/sitters/usr_helen", { token: chris });
   assert(helen.data.sitter.licenseVerified === true, "helen license is verified");
+  const helenService = (helen.data.services as { profile?: { licenseNumber?: string } }[] | undefined)?.find((service) => service.profile?.licenseNumber);
+  assert(!helenService || helenService.profile?.licenseNumber === helen.data.sitter.licenseNumber, `helen license numbers match ${helenService?.profile?.licenseNumber} ${helen.data.sitter.licenseNumber}`);
   assert(String(helen.data.sitter.insuredThrough || "").startsWith("Insured through "), `helen insured through ${helen.data.sitter.insuredThrough}`);
   assert(!helen.data.sitter.hasCoiDocument && !helen.data.sitter.hasLicenseDocument, "members do not see private document flags");
   const helenCard = await call("/api/search?scope=in&category=plumbing&q=Hayes", { token: chris });
