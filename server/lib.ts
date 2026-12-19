@@ -157,6 +157,7 @@ export type BookingRow = {
   completion_photo: string | null;
   shared_to_circle: number | null;
   en_route_eta_minutes: number | null;
+  en_route_eta_time: string | null;
   en_route_at: string | null;
 };
 
@@ -1185,6 +1186,7 @@ export function bookingDto(booking: BookingRow, user: UserRow, opts?: { reviews?
       booking.status === "requested" &&
       booking.provider_id === user.id,
     enRouteEtaMinutes: booking.en_route_eta_minutes ?? null,
+    enRouteEtaTime: booking.en_route_eta_time ?? null,
     enRouteAt: booking.en_route_at ?? null,
     stillVouch:
       access === "parent" && booking.provider_id && ["completed", "paid", "reviewed"].includes(booking.status)

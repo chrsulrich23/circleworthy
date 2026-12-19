@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { timeGreeting } from "../shared/time";
+import { routeStatusLabel, timeGreeting } from "../shared/time";
 import { api, setToken } from "./api";
 import type { Booking, MorningSummary, StillVouch } from "./types";
 import { ErrorNote, messageOf } from "./ui";
 
 const ETA_CHOICES = [10, 15, 20, 30] as const;
+
+export type EtaChoice = { etaMinutes: number } | { etaTime: string };
 
 export function ResetDemoButton() {
   const [busy, setBusy] = useState(false);
@@ -88,20 +90,25 @@ export function RouteStatus({
   booking: Booking;
   canSend: boolean;
   busy?: boolean;
-  onEta: (minutes: number) => void;
+  onEta: (choice: EtaChoice) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const minutes = booking.enRouteEtaMinutes;
-  const live = booking.status === "confirmed" && typeof minutes === "number" && minutes > 0;
+  const [exactOpen, setExactOpen] = useState(false);
+  const [etaTime, setEtaTime] = useState("");
+  const status = routeStatusLabel(booking);
+  const live = booking.status === "confirmed" && Boolean(status);
   useEffect(() => {
-    if (live) setOpen(false);
-  }, [live, minutes]);
+    if (live) {
+      setOpen(false);
+      setExactOpen(false);
+    }
+  }, [live, status]);
   if (!live && !(canSend && booking.status === "confirmed")) return null;
   return (
     <div className="stack route-status" data-testid="route-status">
-      {live && (
+      {live && status && (
         <p className="eta-pill" data-testid="en-route-pill">
-          On the way · ~{minutes} min ETA
+          {status}
         </p>
       )}
       {canSend && booking.status === "confirmed" && (
@@ -118,11 +125,44 @@ export function RouteStatus({
                   type="button"
                   data-testid={`eta-${choice}`}
                   disabled={busy}
-                  onClick={() => onEta(choice)}
+                  onClick={() => onEta({ etaMinutes: choice })}
                 >
                   {choice} min
                 </button>
               ))}
+              <button
+                className="btn btn-ghost"
+                type="button"
+                data-testid="eta-exact"
+                disabled={busy}
+                aria-expanded={exactOpen}
+                onClick={() => setExactOpen((value) => !value)}
+              >
+                Exact time
+              </button>
+            </div>
+          )}
+          {open && exactOpen && (
+            <div className="eta-exact" data-testid="eta-exact-picker">
+              <label className="field">
+                <span>ETA time</span>
+                <input
+                  type="time"
+                  data-testid="eta-time"
+                  value={etaTime}
+                  disabled={busy}
+                  onChange={(event) => setEtaTime(event.target.value)}
+                />
+              </label>
+              <button
+                className="btn btn-primary"
+                type="button"
+                data-testid="eta-time-send"
+                disabled={busy || !etaTime}
+                onClick={() => onEta({ etaTime })}
+              >
+                Send ETA
+              </button>
             </div>
           )}
         </>

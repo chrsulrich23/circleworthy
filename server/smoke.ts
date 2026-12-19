@@ -16,9 +16,10 @@ import { topProEligible } from "../shared/top-pro.ts";
 import { coiState, insuredThroughLabel } from "../shared/credentials.ts";
 import { prosMatchingTrade } from "../shared/quote.ts";
 import { canUseRepairQuotes } from "../shared/repair-quotes.ts";
-import { timeGreeting } from "../shared/time.ts";
+import { exactEtaMessage, formatClockTime, timeGreeting } from "../shared/time.ts";
 import { formatPublicMemberName } from "../shared/member-name.ts";
 import { assertCircleClusterUi } from "./cluster-ui.ts";
+import { assertOnMyWayUi } from "./eta-ui.ts";
 
 const require = createRequire(import.meta.url);
 const jsQR = require("jsqr") as (
@@ -202,11 +203,46 @@ async function assertProDemo() {
   assert(wrongEta.status === 400, "eta choices are 10, 15, 20, or 30");
   const eta = await call("/api/bookings/book_handy_ana/en-route", { token: owen, body: { etaMinutes: 15 } });
   assert(eta.status === 200 && eta.data.booking.enRouteEtaMinutes === 15 && eta.data.booking.enRouteAt, "on my way stores the eta");
+  assert(!eta.data.booking.enRouteEtaTime, "minute presets leave the exact ETA time empty");
   const ana = await login("ana@ocala.example");
   const anaView = await call("/api/bookings/book_handy_ana", { token: ana });
   assert(anaView.data.booking.enRouteEtaMinutes === 15 && anaView.data.booking.status === "confirmed", "homeowner sees the eta");
+  const anaNotes = await call("/api/notifications", { token: ana });
+  assert(
+    (anaNotes.data.items as { message: string }[]).some((item) => item.message.includes("About 15 minutes")),
+    "minute preset notification stays about 15 minutes",
+  );
   const started = await call("/api/bookings/book_handy_ana/start", { method: "POST", token: owen });
   assert(started.status === 200 && started.data.booking.status === "in_progress", "start still moves a confirmed job");
+  assert(formatClockTime("18:00") === "6:00 PM" && formatClockTime("18:15") === "6:15 PM", "clock times format in 12-hour time");
+  assert(exactEtaMessage("18:00") === "On my way — ETA 6:00 PM", "exact ETA copy uses 12-hour time");
+  const diegoEta = await login("diego@pros.example");
+  const badClock = await call("/api/bookings/book_lawn_ana/en-route", { token: diegoEta, body: { etaTime: "25:00" } });
+  assert(badClock.status === 400, "an invalid ETA clock time is rejected");
+  const exact = await call("/api/bookings/book_lawn_ana/en-route", { token: diegoEta, body: { etaTime: "18:00" } });
+  assert(
+    exact.status === 200 && exact.data.booking.enRouteEtaTime === "18:00" && !exact.data.booking.enRouteEtaMinutes && exact.data.booking.enRouteAt,
+    `exact ETA stores 18:00 ${exact.status} ${exact.data.error ?? ""}`,
+  );
+  const anaExact = await call("/api/bookings/book_lawn_ana", { token: ana });
+  assert(anaExact.data.booking.enRouteEtaTime === "18:00" && anaExact.data.booking.status === "confirmed", "homeowner sees the exact ETA time");
+  const anaExactNotes = await call("/api/notifications", { token: ana });
+  assert(
+    (anaExactNotes.data.items as { message: string }[]).some((item) => item.message.includes("ETA 6:00 PM")),
+    "exact ETA notification uses 6:00 PM",
+  );
+  const anaInbox = await call("/api/inbox", { token: ana });
+  const lawnThread = (anaInbox.data.threads as { id: string; bookingId: string | null; lastBody: string | null }[]).find(
+    (row) => row.bookingId === "book_lawn_ana",
+  );
+  assert(lawnThread?.lastBody === "On my way — ETA 6:00 PM", `exact ETA chat uses 6:00 PM, saw ${lawnThread?.lastBody ?? "none"}`);
+  const laterExact = await call("/api/bookings/book_lawn_ana/en-route", { token: diegoEta, body: { etaTime: "18:15" } });
+  assert(laterExact.status === 200 && laterExact.data.booking.enRouteEtaTime === "18:15", "exact ETA can be updated to 18:15");
+  const anaLaterNotes = await call("/api/notifications", { token: ana });
+  assert(
+    (anaLaterNotes.data.items as { message: string }[]).some((item) => item.message.includes("ETA 6:15 PM")),
+    "updated exact ETA notification uses 6:15 PM",
+  );
   const after = await call("/api/home", { token: owen });
   assert(after.data.morning.pendingRequests === pendingBefore - 1, "accepting a direct request clears it from the morning count");
   const finished = await call("/api/bookings/book_mech_ana", { token: ana });
@@ -2503,6 +2539,7 @@ async function main() {
     await assertDbprLookup();
     await assertCredentials({ chris, admin, helenLogin, sarahLogin });
     await assertCircleClusterUi(base);
+    await assertOnMyWayUi(base);
     await assertProDemo();
     console.log("smoke ok");
   } catch (error) {

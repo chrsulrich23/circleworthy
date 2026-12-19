@@ -2165,6 +2165,14 @@ button.morning-stat { cursor: pointer; }
   font-weight: 700;
 }
 .route-status { gap: 8px; }
+.eta-exact {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.eta-exact .btn {
+  width: 100%;
+}
 
 .still-vouch {
   display: grid;
