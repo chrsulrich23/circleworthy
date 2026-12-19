@@ -9,7 +9,7 @@ const cards = [
   {
     kicker: "Circles",
     title: "A circle is people you already know",
-    body: "Neighbors, school or sports parents, a church group, friends, or family. Everyone in your circle shares the sitters, lawn crews, pool techs, and other pros they trust. It stays private to the people you invite.",
+    body: "Neighbors, school or sports parents, a church group, friends, or family. Everyone in your circle shares the lawn crews, pool techs, and other pros they trust, plus sitters. It stays private to the people you invite.",
   },
   {
     kicker: "Shout-outs",

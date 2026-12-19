@@ -67,11 +67,12 @@ async function assertCircleWalkthroughCopy(page: Page, label: string) {
   const text = await page.$eval("[data-testid='walkthrough']", (node) => node.textContent || "");
   assert(text.includes("A circle is people you already know"), `${label}: circle walkthrough title is present, saw ${text}`);
   assert(
-    text.includes("Everyone in your circle shares the sitters, lawn crews, pool techs, and other pros they trust. It stays private to the people you invite."),
+    text.includes("Everyone in your circle shares the lawn crews, pool techs, and other pros they trust, plus sitters. It stays private to the people you invite."),
     `${label}: circle walkthrough uses the approved share sentence, saw ${text}`,
   );
   assert(!text.includes("Everyone in it shares"), `${label}: old circle share sentence is gone, saw ${text}`);
   assert(!text.includes("Everyone in the circle shares"), `${label}: alternate old circle share sentence is gone, saw ${text}`);
+  assert(!text.includes("Everyone in your circle shares the sitters, lawn crews"), `${label}: sitters-first share sentence is gone, saw ${text}`);
 }
 
 async function assertPrivacyPromiseCopy(page: Page, label: string) {
