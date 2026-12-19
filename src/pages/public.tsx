@@ -92,13 +92,12 @@ export function Welcome() {
   return (
     <div className="auth-wrap">
       <div className="auth-card" data-testid="welcome">
-        <BrandLockup size={52} tagline className="hero" />
-        <h1 style={{ marginTop: 8 }}>Help from people you trust</h1>
-        <p className="tagline">Your people, sharing the pros they trust. Neighbors, school parents, friends, and family — and the great ones get passed along.</p>
+        <BrandLockup size={52} className="hero" />
+        <h1 style={{ marginTop: 8, marginBottom: 18 }}>Friends you trust. Pros they recommend.</h1>
         <div className="stack">
           <Link className="btn btn-primary btn-block" to="/signup?intent=client">Start or join a circle</Link>
           <Link className="btn btn-ghost btn-block" to="/signup?intent=pro">I'm a service pro</Link>
-          <button className="btn btn-ghost btn-block" type="button" data-testid="open-signin" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already a member? Sign in</button>
+          <button className="btn btn-ghost btn-block" type="button" data-testid="open-signin" onClick={() => setPanel(panel === "signin" ? "none" : "signin")}>Already have an account? Sign in</button>
           <button className="btn-text" type="button" onClick={() => setPanel(panel === "code" ? "none" : "code")}>Have an invite code?</button>
         </div>
         <PrivacyPromise variant="compact" />
