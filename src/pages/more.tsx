@@ -400,7 +400,7 @@ export function ProviderDesk() {
       .catch((err) => setError(messageOf(err)));
   }, []);
   const def = categories.find((item) => item.slug === category);
-  const profileFields = (def?.fields ?? []).filter((field) => field.profile);
+  const profileFields = (def?.fields ?? []).filter((field) => field.profile && (field.key !== "licenseNumber" || category === "real-estate-agent"));
   async function save(event: FormEvent) {
     event.preventDefault();
     setError(null);

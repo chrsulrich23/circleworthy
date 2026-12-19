@@ -29,3 +29,16 @@ export function PriceTag({
   }
   return <span data-testid="price-tag">{label}</span>;
 }
+
+export function PriceGapFlag({ detail = false }: { detail?: boolean }) {
+  return (
+    <span className="price-gap-flag" data-testid="price-gap">
+      <span className="pill pill-warn">Price gap flagged</span>
+      <span className="small muted">
+        {detail
+          ? "A circle noted a gap between this pro's listed range and what members paid. Amounts stay private."
+          : "Circle flag · amounts stay private"}
+      </span>
+    </span>
+  );
+}

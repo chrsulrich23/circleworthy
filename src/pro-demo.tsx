@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { timeGreeting } from "../shared/time";
 import { api, setToken } from "./api";
 import type { Booking, MorningSummary, StillVouch } from "./types";
 import { ErrorNote, messageOf } from "./ui";
@@ -40,7 +41,7 @@ export function MorningCard({ morning }: { morning: MorningSummary }) {
     <section className="morning-card" data-testid="morning-card">
       <div>
         <p className="kicker">Today</p>
-        <h2 data-testid="morning-greeting">{morning.greeting}</h2>
+        <h2 data-testid="morning-greeting">{timeGreeting()}</h2>
         <p className="muted small">What came in overnight, what's waiting, and what's on today.</p>
       </div>
       <div className="morning-stats">

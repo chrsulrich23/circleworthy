@@ -5,11 +5,11 @@ import { circleColorKey, circleTone, type CircleColorKey } from "../../shared/ci
 import { areaPhrase } from "../../shared/place";
 import { PhotoGrid } from "../gallery";
 import { ColorSwatches } from "../colors";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { childLabel, dollarsToCents, formatDate, formatTime, isoOffset, money, statusLabel } from "../format";
 import { ballparkNote, chargeLabel } from "../../shared/price";
-import { PriceTag } from "../price";
+import { PriceGapFlag, PriceTag } from "../price";
 import { byName, catalog } from "../../shared/catalog";
 import { SpecialtyPicker, SpecialtyTags } from "../specialties";
 import { hoursBetween } from "../../shared/time";
@@ -26,7 +26,7 @@ import { InvitePro } from "../invite-pro";
 import { ShareToCircles } from "../share";
 import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
-import { AreaBadge, Avatar, ErrorNote, ScoreLine, StatusPill, TopProBadge, messageOf, useTitle } from "../ui";
+import { AccessDenied, AreaBadge, Avatar, ErrorNote, ScoreLine, StatusPill, TopProBadge, messageOf, useTitle } from "../ui";
 import { askCategories } from "../../shared/ask";
 import { priceSentimentLabel } from "../../shared/vouch";
 import { RoleBadge } from "../role-badge";
@@ -53,7 +53,7 @@ type ProCard = {
   flaggedByMe?: boolean;
   flags?: { name: string; note: string }[];
   actions?: { remove: boolean; unvouch: boolean; hide: boolean; flag: boolean };
-  services?: { name: string; rateLabel: string; subServices?: string[] }[];
+  services?: { slug?: string; name: string; rateLabel: string; subServices?: string[] }[];
   licensed?: boolean;
   insured?: boolean;
   licenseVerified?: boolean;
@@ -387,17 +387,51 @@ export function ClubHome() {
   const [specialty, setSpecialty] = useState("");
   const [proQuery, setProQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   useTitle(data?.club.name);
   function load() {
-    api<ClubPayload>(`/api/clubs/${id}`).then(setData).catch((err) => setError(messageOf(err)));
+    api<ClubPayload>(`/api/clubs/${id}`).then((payload) => {
+      setDenied(false);
+      setData(payload);
+    }).catch((err) => {
+      if (err instanceof ApiError && err.status === 403) setDenied(true);
+      else setError(messageOf(err));
+    });
   }
-  useEffect(load, [id]);
   useEffect(() => {
+    setData(null);
+    setDenied(false);
+    setError(null);
+    let cancel = false;
     api<{ clubs: { id: string; name: string; area?: string | null; city?: string | null }[] }>("/api/clubs")
-      .then((payload) => setCircles(payload.clubs))
-      .catch(() => setCircles([]));
-  }, [id]);
+      .then((payload) => {
+        if (cancel) return;
+        setCircles(payload.clubs);
+        if (user?.role !== "admin" && !payload.clubs.some((club) => club.id === id)) {
+          setDenied(true);
+          return;
+        }
+        load();
+      })
+      .catch(() => {
+        if (!cancel) load();
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [id, user?.id, user?.role]);
+  if (denied) {
+    return (
+      <AccessDenied
+        title="This circle is private"
+        body="You can open circles you belong to. Ask a member for an invite if you should be here."
+        to="/home"
+        action="Back to Home"
+        testId="circle-blocked"
+      />
+    );
+  }
   if (!data || !user) {
     return (
       <div className="stack" style={{ padding: 16 }}>
@@ -599,7 +633,7 @@ export function ClubHome() {
         <p className="muted small">Book a time, or ask 2–3 trusted pros for a quote.</p>
         {parent && <Link className="btn btn-clay" to="/book">Book a pro</Link>}
         {parent && data.providers.some((pro) => !pro.careOnly) && (
-          <QuoteRequest clubId={id} pros={data.providers.filter((pro) => !pro.careOnly).map((pro) => ({ id: pro.id, name: pro.name }))} />
+          <QuoteRequest clubId={id} pros={data.providers.filter((pro) => !pro.careOnly).map((pro) => ({ id: pro.id, name: pro.name, categories: (pro.services ?? []).map((service) => service.slug).filter((slug): slug is string => Boolean(slug)) }))} />
         )}
       </section>
       {user.role !== "sitter" && <>
@@ -659,9 +693,9 @@ export function ClubHome() {
                 <strong>{sitter.name}</strong>
                 <RoleBadge role="sitter" />
                 {sitter.topPro && <TopProBadge />}
-                {sitter.priceGap && <span className="pill pill-warn" data-testid="price-gap">Price gap flagged</span>}
                 {sitter.companyName && <span className="company-name small" style={{ display: "block" }}>{sitter.companyName}</span>}
                 <span className="muted small" style={{ display: "block" }}><PriceTag person={sitter} unit={sitter.services?.length === 1 ? sitter.services[0].rateLabel : "hour"} /></span>
+                {sitter.priceGap && <PriceGapFlag />}
                 {(sitter.services ?? []).length > 0 && <span className="small" style={{ display: "block" }}>{sitter.services?.map((service) => service.name).join(" · ")}</span>}
                 <SpecialtyTags items={(sitter.services ?? []).filter((service) => trade === "All" || service.name === trade).flatMap((service) => service.subServices ?? [])} />
                 <TrustLine licensed={sitter.licensed} insured={sitter.insured} licenseVerified={sitter.licenseVerified} insuredThrough={sitter.insuredThrough} priceRangeLabel={ballparkNote(sitter.priceRangeLabel)} freeEstimates={sitter.freeEstimates} typicalReply={sitter.typicalReply} />

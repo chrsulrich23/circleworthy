@@ -528,6 +528,17 @@ button.ring { border: 0; padding: 0; font: inherit; background: transparent; }
   max-height: min(360px, 52vh);
   overflow: auto;
 }
+.preview-fold { align-self: flex-start; margin: 4px 0 8px; }
+.price-gap-flag {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.access-denied { margin: 8px 0; }
 .preview-heading {
   margin: 8px 0 0;
   font-size: 0.78rem;

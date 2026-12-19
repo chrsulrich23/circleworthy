@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { demoAccounts, demoPassword } from "../../shared/demo";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { childLabel, dayNames, dayShort, dollarsToCents, formatTime, isoOffset } from "../format";
 import { anchorCents, ballparkNote, type PricingMode } from "../../shared/price";
-import { PriceTag } from "../price";
+import { PriceGapFlag, PriceTag } from "../price";
 import { isCareCategory } from "../../shared/care";
 import { byName, categoryBySlug, profileFields } from "../../shared/catalog";
 import type { Child, ClubSummary, StillVouch, User } from "../types";
@@ -22,7 +22,7 @@ import { resizePhoto } from "../photo";
 import { QuoteRequest } from "../quote";
 import { SocialLinks, TrustLine } from "../trust";
 import { CredentialEditor } from "../credentials";
-import { Avatar, ErrorNote, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
+import { AccessDenied, Avatar, ErrorNote, ScoreLine, Stars, TopProBadge, VerifyPill, WebsiteLink, messageOf, useTitle } from "../ui";
 import { RoleBadge } from "../role-badge";
 import { VouchForm } from "../vouch-form";
 import { priceSentimentLabel } from "../../shared/vouch";
@@ -39,6 +39,7 @@ type SitterCard = User & {
   trust?: { friends: string[]; vouches: number };
   coverage?: "in" | "out" | "unknown";
   specialties?: string[];
+  categories?: string[];
 };
 
 export function SearchPage() {
@@ -180,7 +181,7 @@ export function SearchPage() {
               <label className="check"><input type="checkbox" checked={cpr} onChange={(event) => setCpr(event.target.checked)} />CPR</label>
               <label className="check"><input type="checkbox" checked={firstAid} onChange={(event) => setFirstAid(event.target.checked)} />First aid</label>
               <label className="check"><input type="checkbox" checked={transport} onChange={(event) => setTransport(event.target.checked)} />Has a car</label>
-              <label className="check"><input type="checkbox" checked={pets} onChange={(event) => setPets(event.target.checked)} />OK with pets</label>
+              <label className="check"><input type="checkbox" checked={pets} onChange={(event) => setPets(event.target.checked)} />Good with pets</label>
             </div>
           </>
         )}
@@ -193,7 +194,7 @@ export function SearchPage() {
       <p className="muted small">{sitters.length} {sitters.length === 1 ? "person" : "people"}</p>
       {user?.role === "parent" && !isCareCategory(category) && sitters.some((sitter) => sitter.inMyClubs && !sitter.careOnly) && (
         <QuoteRequest
-          pros={sitters.filter((sitter) => sitter.inMyClubs && !sitter.careOnly).map((sitter) => ({ id: sitter.id, name: sitter.name }))}
+          pros={sitters.filter((sitter) => sitter.inMyClubs && !sitter.careOnly).map((sitter) => ({ id: sitter.id, name: sitter.name, categories: sitter.categories ?? [] }))}
           defaultCategory={category === "all" ? "" : category}
         />
       )}
@@ -209,13 +210,13 @@ export function SearchPage() {
               <strong>{sitter.name}</strong>
               <RoleBadge role="sitter" />
               {sitter.topPro && <TopProBadge />}
-              {sitter.priceGap && <span className="pill pill-warn" data-testid="price-gap">Price gap flagged</span>}
               {sitter.companyName && <span className="company-name small" style={{ display: "block" }}>{sitter.companyName}</span>}
               <ScoreLine score={sitter} />
               <span className="muted small" style={{ display: "block" }}>
                 <PriceTag person={sitter} unit={rateLabel} />
                 {sitter.maxKids ? ` · up to ${sitter.maxKids}` : ""}
               </span>
+              {sitter.priceGap && <PriceGapFlag />}
               <SpecialtyTags items={sitter.specialties ?? []} />
               <TrustLine licensed={sitter.licensed} insured={sitter.insured} licenseVerified={sitter.licenseVerified} insuredThrough={sitter.insuredThrough} priceRangeLabel={ballparkNote(sitter.priceRangeLabel)} freeEstimates={sitter.freeEstimates} typicalReply={sitter.typicalReply} />
               {sitter.vouchedBy && <span className="small" style={{ display: "block" }}>Vouched by {sitter.vouchedBy}</span>}
@@ -292,9 +293,12 @@ export function SitterPage() {
   const [rate, setRate] = useState("");
   const [requestCategory, setRequestCategory] = useState("babysitting");
   const [specialties, setSpecialties] = useState<string[]>([]);
+  const [denied, setDenied] = useState(false);
   useTitle(data?.sitter.name || "Sitter");
 
+  const blockedPro = user?.role === "sitter" && id !== user.id;
   function load() {
+    if (blockedPro) return;
     api<SitterPayload>(`/api/sitters/${id}`).then((payload) => {
       setData(payload);
       const mode = payload.sitter.pricingMode ?? "hourly";
@@ -302,19 +306,24 @@ export function SitterPage() {
       setRequestCategory(payload.services?.[0]?.category || "babysitting");
       const shared = payload.viewerClubs.filter((club) => club.added);
       if (shared.length === 1) setClubId(shared[0].id);
-    }).catch((err) => setError(messageOf(err)));
+    }).catch((err) => {
+      if (err instanceof ApiError && err.status === 403) setDenied(true);
+      else setError(messageOf(err));
+    });
   }
-  useEffect(load, [id]);
-  if (user?.role === "sitter" && id !== user.id) {
+  useEffect(load, [id, blockedPro]);
+  useEffect(() => setSelected(children.map((child) => child.id)), [children]);
+  if (blockedPro || denied) {
     return (
-      <div className="stack-lg" data-testid="pro-profile-blocked">
-        <h1>This profile is for members</h1>
-        <p>Pros can open their own profile. Other pros stay in the circles that invited them.</p>
-        <Link className="btn btn-primary" to="/profile">Your profile</Link>
-      </div>
+      <AccessDenied
+        title="This profile is for members"
+        body="Pros can open their own profile. Other pros stay in the circles that invited them."
+        to="/profile"
+        action="Your profile"
+        testId="pro-profile-blocked"
+      />
     );
   }
-  useEffect(() => setSelected(children.map((child) => child.id)), [children]);
   const shared = data?.viewerClubs.filter((club) => club.added) ?? [];
 
   async function request(event: FormEvent) {
@@ -413,7 +422,7 @@ export function SitterPage() {
       {!sitter.careOnly && <PhotoGrid title="Work" photos={data.gallery ?? []} />}
       {user.role === "parent" && !sitter.careOnly && shared.length > 0 && (
         <QuoteRequest
-          pros={[{ id: sitter.id, name: sitter.name }]}
+          pros={[{ id: sitter.id, name: sitter.name, categories: (data.services ?? []).map((service) => service.category) }]}
           clubId={shared.length === 1 ? shared[0].id : undefined}
           presetIds={[sitter.id]}
           defaultCategory={data.services?.[0]?.category}
@@ -427,11 +436,11 @@ export function SitterPage() {
         {sitter.careOnly && sitter.cpr && <span className="pill pill-neutral">CPR</span>}
         {sitter.careOnly && sitter.firstAid && <span className="pill pill-neutral">First aid</span>}
         {sitter.careOnly && sitter.transportation && <span className="pill pill-neutral">Has a car</span>}
-        {sitter.careOnly && sitter.pets && <span className="pill pill-neutral">OK with pets</span>}
+        {sitter.careOnly && sitter.pets && <span className="pill pill-neutral">Good with pets</span>}
         {sitter.careOnly && sitter.maxKids && <span className="pill pill-neutral">Up to {sitter.maxKids} kids</span>}
         <VerifyPill status={sitter.verificationStatus} />
       </div>
-      {data.priceGap && <p className="notice" data-testid="price-gap">Price gap flagged for this pro. Amounts stay private.</p>}
+      {data.priceGap && <PriceGapFlag detail />}
       {sitter.verificationStatus === "verified" && <p className="small muted">Verified by a circle admin.</p>}
       {(data.services ?? []).length > 0 && (
         <div className="checks">
@@ -735,7 +744,6 @@ export function ProfilePage() {
         }
         if (adult && !profile.careOnly) {
           Object.assign(body, {
-            licenseNumber: form.licenseNumber,
             licenseState: form.licenseState,
             insuranceCarrier: form.carrier,
             priceRangeLabel: form.priceRange,
@@ -951,10 +959,8 @@ export function ProfilePage() {
               <>
                 {!user.careOnly && (
                   <>
-                    <div className="row">
-                      <label className="field"><span>License number</span><input value={form.licenseNumber ?? ""} onChange={(event) => set("licenseNumber", event.target.value)} placeholder="HI481" /></label>
-                      <label className="field"><span>State</span><input value={form.licenseState ?? ""} onChange={(event) => set("licenseState", event.target.value)} placeholder="FL" /></label>
-                    </div>
+                    <label className="field"><span>License state</span><input value={form.licenseState ?? ""} onChange={(event) => set("licenseState", event.target.value)} placeholder="FL" /></label>
+                    <p className="small muted">Your license number lives in Florida license and insurance below, so it stays in one place.</p>
                     <div className="checks">
                       <label className="check"><input type="checkbox" checked={flags.insured} onChange={(event) => setFlags({ ...flags, insured: event.target.checked })} />Insured</label>
                       <label className="check"><input type="checkbox" checked={flags.freeEstimates} onChange={(event) => setFlags({ ...flags, freeEstimates: event.target.checked })} />Free estimates</label>
@@ -966,8 +972,8 @@ export function ProfilePage() {
                 <label className="field"><span>Usual reply time</span><input value={form.replyLabel ?? ""} onChange={(event) => set("replyLabel", event.target.value)} placeholder="Usually replies in under 2 hrs" /></label>
               </>
             )}
-            <label className="field"><span>Stripe Connect account id</span><input value={form.stripeAccountId ?? ""} onChange={(event) => set("stripeAccountId", event.target.value)} placeholder="acct_..." /></label>
-            <p className="small muted">Payouts are designed for Stripe Connect. Without an acct_ id, a test charge stays on the platform and the fee split is still saved on the booking.</p>
+            <label className="field"><span>Payout account, optional</span><input value={form.stripeAccountId ?? ""} onChange={(event) => set("stripeAccountId", event.target.value)} placeholder="Leave blank until payouts are set up" /></label>
+            <p className="small muted">Connect payouts so job payments can go to you. You can leave this blank until payouts are ready. Tips still go to you in full.</p>
           </>
         )}
         {saved && <p className="success">Saved.</p>}

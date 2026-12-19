@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { ErrorNote, messageOf, useTitle } from "../ui";
+import { AccessDenied, ErrorNote, messageOf, useTitle } from "../ui";
 
 type HistoryItem = {
   id: string;
@@ -24,13 +24,19 @@ export function HistoryPage() {
   const [permitNumber, setPermitNumber] = useState("");
   const [permitType, setPermitType] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
+  const member = user?.role === "parent";
 
   function load() {
+    if (!member) return;
     api<{ items: HistoryItem[] }>("/api/home-history")
       .then((data) => setItems(data.items))
-      .catch((err) => setError(messageOf(err)));
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 403) setDenied(true);
+        else setError(messageOf(err));
+      });
   }
-  useEffect(load, []);
+  useEffect(load, [member]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -47,12 +53,15 @@ export function HistoryPage() {
     }
   }
 
-  if (user?.role === "sitter") {
+  if (!member || denied) {
     return (
-      <div className="stack-lg">
-        <h1>Home History Log</h1>
-        <p>This log stays with the homeowner. Pros do not see permits or private home notes.</p>
-      </div>
+      <AccessDenied
+        title="Home History Log stays with the homeowner"
+        body="Pros do not see permits or private home notes."
+        to="/home"
+        action="Back to Home"
+        testId="history-blocked"
+      />
     );
   }
 

@@ -100,10 +100,10 @@ function Protected() {
           </div>
         </header>
         <main className="content">
-          {config?.demoMode && (
+          {config?.demoMode === true && config?.demoResetOpen === true && (
             <div className="demo-banner" data-testid="demo-banner">
               <span>Demo mode</span>
-              {config.demoResetOpen ? <ResetDemoButton /> : <span className="muted">Reset from the staging workflow</span>}
+              <ResetDemoButton />
             </div>
           )}
           {user.accountStatus === "pending_parent_consent" && user.consentUrl && (

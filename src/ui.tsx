@@ -142,6 +142,28 @@ export function ErrorNote({ error }: { error: string | null }) {
   );
 }
 
+export function AccessDenied({
+  title,
+  body,
+  to,
+  action,
+  testId = "access-denied",
+}: {
+  title: string;
+  body: string;
+  to: string;
+  action: string;
+  testId?: string;
+}) {
+  return (
+    <div className="card stack access-denied" data-testid={testId} style={{ padding: 16 }}>
+      <h1>{title}</h1>
+      <p>{body}</p>
+      <a className="btn btn-primary" href={to}>{action}</a>
+    </div>
+  );
+}
+
 export function BrandLockup({
   size = 28,
   tagline = false,
